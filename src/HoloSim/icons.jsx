@@ -1,0 +1,46 @@
+// HoloSim's own line icons (24×24, drawn with currentColor so they follow the theme).
+const P = {
+  rooftop: <><path d="M4 21V10l8-5 8 5v11" /><path d="M9 21v-5h6v5" /><circle cx="18" cy="4" r="1.6" /></>,
+  office: <><rect x="3" y="7" width="18" height="13" rx="2" /><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M3 12h18" /></>,
+  mic: <><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6" /></>,
+  dance: <><circle cx="12" cy="4.5" r="2" /><path d="M12 7v6l-4 7M12 13l4 7M6 9l6 1 6-3" /></>,
+  cafe: <><path d="M4 11h13v2a6 6 0 0 1-6 6h-1a6 6 0 0 1-6-6z" /><path d="M17 12h1.5a2.5 2.5 0 0 1 0 5H16M8 4c0 2 2 2 2 4M12 4c0 2 2 2 2 4" /></>,
+  lobby: <><path d="M3 21h18M5 21V4h14v17" /><path d="M10 21v-4h4v4M9 8h2M13 8h2M9 12h2M13 12h2" /></>,
+  game: <><rect x="2" y="7" width="20" height="11" rx="5" /><path d="M7 11v3M5.5 12.5h3" /><circle cx="15.5" cy="11.5" r="1" /><circle cx="18" cy="14" r="1" /></>,
+  bag: <><path d="M5 8h14l-1 13H6z" /><path d="M9 8V6a3 3 0 0 1 6 0v2" /></>,
+  karaoke: <><path d="M9 18V5l11-2v13" /><circle cx="6.5" cy="18" r="2.5" /><circle cx="17.5" cy="16" r="2.5" /></>,
+  home: <><path d="M3 11l9-7 9 7" /><path d="M5 10v10h14V10M10 20v-6h4v6" /></>,
+  live: <><circle cx="12" cy="12" r="3" /><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2" /></>,
+  moon: <path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" />,
+  sun: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></>,
+  sunrise: <><path d="M3 18h18M6.5 18a5.5 5.5 0 0 1 11 0M12 3v5M8.5 6.5 12 3l3.5 3.5M4.2 11.8l1.4 1.4M19.8 11.8l-1.4 1.4" /></>,
+  sunset: <><path d="M3 18h18M6.5 18a5.5 5.5 0 0 1 11 0M12 3v5M8.5 4.5 12 8l3.5-3.5M4.2 11.8l1.4 1.4M19.8 11.8l-1.4 1.4" /></>,
+  bolt: <path d="M13 2 4 14h7l-1 8 9-12h-7z" />,
+  pulse: <path d="M3 12h4l2-6 4 12 2-6h6" />,
+  star: <path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z" />,
+  yen: <><circle cx="12" cy="12" r="9" /><path d="M8.5 7 12 12l3.5-5M12 12v6M9 13h6M9 16h6" /></>,
+  heart: <path d="M12 20s-7-4.4-9-9a4.8 4.8 0 0 1 9-3 4.8 4.8 0 0 1 9 3c-2 4.6-9 9-9 9z" />,
+  link: <><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" /><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" /></>,
+  gear: <><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1" /></>,
+  menu: <path d="M4 6h16M4 12h16M4 18h16" />,
+  map: <><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2z" /><path d="M9 4v14M15 6v14" /></>,
+  news: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 8h10M7 12h10M7 16h6" /></>,
+  chat: <path d="M4 5h16v11H9l-5 4z" />,
+  mail: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></>,
+  arrow: <path d="M5 12h14M13 6l6 6-6 6" />,
+  undo: <path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" />,
+  play: <path d="M7 4v16l13-8z" />,
+  close: <path d="M6 6l12 12M18 6 6 18" />,
+  pin: <><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z" /><circle cx="12" cy="9.5" r="2.5" /></>,
+  info: <><circle cx="12" cy="12" r="9" /><path d="M12 11v6M12 7.5v.5" /></>,
+  calendar: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></>,
+  gift: <><rect x="3" y="8" width="18" height="5" rx="1" /><path d="M5 13v8h14v-8M12 8v13M12 8c-2-4-6-4-6-1.5S10 8 12 8c2 0 6 1 6-1.5S14 4 12 8" /></>,
+  trophy: <><path d="M7 4h10v5a5 5 0 0 1-10 0z" /><path d="M7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4M12 14v4M8 21h8M9 18h6" /></>,
+  lock: <><rect x="5" y="10" width="14" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></>,
+  sparkle: <path d="M12 3c.5 4.5 2.5 6.5 7 7-4.5.5-6.5 2.5-7 7-.5-4.5-2.5-6.5-7-7 4.5-.5 6.5-2.5 7-7z" />,
+};
+
+export const Icon = ({ name, size = 20, className = "" }) => (
+  <svg className={`hs-icon ${className}`} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{P[name]}</svg>
+);

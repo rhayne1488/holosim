@@ -1,0 +1,15 @@
+{
+  "name": "HoloSim: Virtual Heartbeats",
+  "short_name": "HoloSim",
+  "description": "Fan-made hololive dating & agency sim (unofficial, non-commercial).",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f7fd",
+  "theme_color": "#4fb3ff",
+  "icons": [
+    { "src": "hs-icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "hs-icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

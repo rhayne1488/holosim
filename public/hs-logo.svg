@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- HoloSim emblem: a heart with a stream "play" button and two sparkles. Original art. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5fd0ff"/><stop offset="1" stop-color="#ff7eb6"/></linearGradient>
+    <linearGradient id="heart" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#ffe1ef"/></linearGradient>
+    <linearGradient id="play" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2fb5f4"/><stop offset="1" stop-color="#ff5fa2"/></linearGradient>
+  </defs>
+  <rect x="16" y="16" width="480" height="480" rx="110" fill="url(#bg)"/>
+  <path transform="translate(0 12)" fill="#000" opacity=".12" d="M256 420 C120 330 70 250 70 182 C70 122 118 82 172 82 C210 82 240 102 256 132 C272 102 302 82 340 82 C394 82 442 122 442 182 C442 250 392 330 256 420 Z"/>
+  <path fill="url(#heart)" d="M256 420 C120 330 70 250 70 182 C70 122 118 82 172 82 C210 82 240 102 256 132 C272 102 302 82 340 82 C394 82 442 122 442 182 C442 250 392 330 256 420 Z"/>
+  <path fill="url(#play)" stroke="url(#play)" stroke-width="22" stroke-linejoin="round" d="M222 180 L222 290 L314 235 Z"/>
+  <path fill="#fff" d="M410 58 Q410 100 452 100 Q410 100 410 142 Q410 100 368 100 Q410 100 410 58 Z"/>
+  <path fill="#fff" opacity=".9" d="M104 380 Q104 404 128 404 Q104 404 104 428 Q104 404 80 404 Q104 404 104 380 Z"/>
+</svg>

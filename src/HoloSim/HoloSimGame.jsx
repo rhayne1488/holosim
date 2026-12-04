@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import "./holosim.css";
 import { DISTRICTS, GENDERS, LOCATIONS, MILESTONES, ROLES, SCHEDULE, SEASON_DAYS, SHOP, TALENTS } from "./data.js";
-import { SLOTS, WEEK, buy, castIn, clockText, goalProgress, migrate, newGame, removeItem, unlocked } from "./state.js";
+import { SLOTS, WEEK, buy, castIn, clockText, goalProgress, migrate, newGame, removeItem, timeText, unlocked } from "./state.js";
 import { outfitOf, portraitOf } from "./art.js";
 import { runTurn } from "./engine.js";
 import { Icon } from "./icons.jsx";
@@ -487,7 +487,7 @@ function Play({ state, setState, onMenu, onSettings, theme, setTheme }) {
       <header className="hs-topbar">
         <img src={`${import.meta.env.BASE_URL}hs-logo.svg`} alt="" width="36" height="36" />
         <div className="hs-clock">
-          <b><Icon name={SLOT_ICON[state.slot]} size={18} /> {SLOTS[state.slot]}</b>
+          <b><Icon name={SLOT_ICON[state.slot]} size={18} /> {timeText(state.minutes)} <small>{SLOTS[state.slot]}</small></b>
           <small>{clockText(state).split(" | ").slice(0, 2).join(" · ")} · {state.location}</small>
         </div>
         <div className="hs-gauges">

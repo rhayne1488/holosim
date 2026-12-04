@@ -15,7 +15,15 @@ const pick = (list, rng) => list[Math.floor(rng() * list.length)];
 const PLACE_NAMES = Object.keys(PLACES);
 const HANGOUTS = PLACE_NAMES.filter((p) => PLACES[p].length); // talents don't wander into the player's apartment
 
-export const clockText = (s) => `Day ${s.day} | ${WEEK[(s.day - 1) % 7]} | ${SLOTS[s.slot]}`;
+// The clock runs in minutes since midnight. Each action takes as long as the story says it does; the time
+// block (Morning…Late Night) follows from the hour, and the day ends at midnight or when the player sleeps.
+const SLOT_START = [9 * 60, 12 * 60, 17 * 60, 22 * 60]; // when a block starts (Morning: the day's start)
+const MIDNIGHT = 24 * 60;
+const STEP = { min: 5, max: 6 * 60, fallback: 30 }; // minutes one turn can take
+export const slotOf = (m) => (m >= 22 * 60 ? 3 : m >= 17 * 60 ? 2 : m >= 12 * 60 ? 1 : 0);
+export const timeText = (m) => `${(Math.floor(m / 60) + 11) % 12 + 1}:${String(m % 60).padStart(2, "0")} ${m >= 12 * 60 ? "PM" : "AM"}`;
+export const minutesLeft = (s) => MIDNIGHT - s.minutes;
+export const clockText = (s) => `Day ${s.day} | ${WEEK[(s.day - 1) % 7]} | ${timeText(s.minutes ?? SLOT_START[s.slot])}`;
 export const eventAt = (day, slot) => SCHEDULE.find((e) => e.weekday === (day - 1) % 7 && e.slot === slot) || null;
 
 // The game's place for a free-text location ("the 3D studio" -> "3D Studio"), or the text itself.
@@ -70,6 +78,7 @@ export function newGame({ name, role, gender }, rng = Math.random) {
     player: { name: name.trim() || "You", role: r.id, gender: GENDERS.some((g) => g.id === gender) ? gender : GENDERS[0].id },
     day: 1,
     slot: 0,
+    minutes: SLOT_START[0],
     location: START,
     where: seedWhere(0, rng),
     stats: { ...r.stats },
@@ -86,7 +95,7 @@ export function newGame({ name, role, gender }, rng = Math.random) {
 // v1 saves had a picked roster and no whereabouts; v2 saves lack memory, bag, recap and goals.
 export function migrate(s) {
   if (!s) return s;
-  const out = { ...EXTRA(), ...s, where: s.where || seedWhere(s.slot) };
+  const out = { ...EXTRA(), ...s, where: s.where || seedWhere(s.slot), minutes: s.minutes ?? SLOT_START[s.slot || 0] };
   return { ...out, v: 3, dayStart: out.dayStart || snapshot(out) };
 }
 
@@ -170,15 +179,26 @@ export function applyResult(state, r, action, rng = Math.random) {
     .map((o) => (typeof o === "string" ? { type: "", text: o } : { type: String(o?.type || ""), text: String(o?.text || "") }))
     .filter((o) => o.text).slice(0, 4);
 
-  if (action && r.advance_time !== false) {
-    s.slot = (s.slot + 1) % SLOTS.length;
-    if (s.slot === 0) {
-      s.recap = dayRecap(s, state.day);
-      s.day += 1;
-      s.dayStart = snapshot(s); s.met = []; s.unlocks = [];
-    }
+  // Time passes as long as the action took; the world only reshuffles when a new time block (or day) begins.
+  const spent = Math.min(STEP.max, Math.max(STEP.min, Math.round(num(r.minutes)) || STEP.fallback));
+  const dayOver = action && (s.minutes + spent >= MIDNIGHT || r.day_ends === true);
+  const newBlock = action && (dayOver || slotOf(s.minutes + spent) !== s.slot);
+  if (action) s.minutes += spent;
+  if (dayOver) {
+    // The player goes home and sleeps; tomorrow everyone starts their own day.
+    s.recap = dayRecap(s, state.day);
+    s.day += 1;
+    s.minutes = SLOT_START[0];
+    s.location = "Your Apartment";
+    s.where = seedWhere(0, rng);
+    moved.clear();
+    s.groups = [];
+    s.dayStart = snapshot(s); s.met = []; s.unlocks = [];
+  }
+  if (newBlock) {
+    s.slot = slotOf(s.minutes);
     for (const n of Object.keys(s.where)) {
-      if (!moved.has(n) && s.where[n].place !== s.location && rng() < DRIFT) s.where[n] = roam(s.slot, rng);
+      if (!dayOver && !moved.has(n) && s.where[n].place !== s.location && rng() < DRIFT) s.where[n] = roam(s.slot, rng);
     }
     s.groups = formGroups(s.where, rng, s.location, s.groups, moved);
     // A scheduled agency event pulls its crew in from anyone who isn't in the player's scene.

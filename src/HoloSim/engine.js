@@ -2,7 +2,7 @@
 import { callAI, extractJsonPayload } from "./ai.js";
 import { outfitOf } from "./art.js";
 import { GENDERS, LOCATIONS, MILESTONES, ROLES, TALENTS } from "./data.js";
-import { applyResult, castIn, clockText, goalProgress, hereWith } from "./state.js";
+import { SLOTS, applyResult, castIn, clockText, goalProgress, hereWith, minutesLeft, timeText } from "./state.js";
 
 const profile = (t, notes, wearing) => `- ${t.name} (hololive ${t.branch} ${t.unit}), wearing ${wearing} (one of her official outfits)\n  Personality: ${t.personality}\n  Speech: ${t.speech}\n  Ties: ${t.ties}`
   + (notes?.length ? `\n  Her history with the player: ${notes.join(" / ")}` : "");
@@ -22,6 +22,7 @@ export function buildSystemPrompt(state, action) {
   const ev = state.event;
   const goal = goalProgress(state).parts.map((p) => `${p.label} ${p.value}/${p.target}`).join(", ");
   const st = state.stats;
+  const newDay = state.day > 1 && state.log.findLast((e) => e.role === "gm")?.day < state.day;
   return `You are the Game Master, narrative engine and character simulator for "HoloSim: Virtual Heartbeats", a sandbox dating and agency-management sim in the hololive universe. Blend consequence-driven world simulation with the charm, humor and character depth of a visual-novel dating sim.
 
 SETTING: Tokyo — hololive production HQ, Shibuya/Akihabara hotspots, and virtual/streaming spaces.
@@ -33,7 +34,8 @@ PLACES (use these exact names):
 ${Object.entries(LOCATIONS).map(([n, l]) => `- ${n} [${l.area}]: ${l.blurb}`).join("\n")}
 "Home (streaming)" and "Home (offline)" are talents' own homes: the player can only reach someone there by message or call. Talents come to "Your Apartment" only when the player invites them and they accept.
 
-NOW: ${clockText(state)}. The player is at ${state.location}${LOCATIONS[state.location] ? ` — ${LOCATIONS[state.location].blurb}` : ""} Let the place shape the scene: its sights, sounds, what people do there and what's possible. Each player action takes one time block (Morning, Afternoon, Evening, Late Night).
+NOW: ${clockText(state)}. The player is at ${state.location}${LOCATIONS[state.location] ? ` — ${LOCATIONS[state.location].blurb}` : ""} Let the place shape the scene: its sights, sounds, what people do there and what's possible.${newDay ? "\nA NEW DAY: the player just woke up at home after yesterday ended. Open the day fresh, in the morning." : ""}
+TIME: it is ${timeText(state.minutes)} (${SLOTS[state.slot]}); the day ends at midnight, ${minutesLeft(state)} minutes from now. Time passes only as long as the player's action really takes: a greeting or quick chat 5-20 minutes, a meal or long talk 30-90, a date, stream or rehearsal 2-4 hours; several actions in one turn add up. Report it in "minutes" and never skip ahead on your own. Everyone notices the time: talents greet by the time of day, think of lunch and dinner, mention their own plans and streams, and get sleepy late at night. If the action runs to midnight, or the player goes home to sleep, wrap the day up in the narration (goodbyes, the player heads home and turns in) and set "day_ends": true.
 HERE WITH THE PLAYER: ${here.join(", ") || "no talents right now"}.
 ${ev ? `AGENCY EVENT NOW: "${ev.title}" at ${ev.place}, with ${ev.crew.join(", ")}. It is part of their work today.` : "No agency event right now."}
 
@@ -65,7 +67,8 @@ Reply with ONLY a JSON object, no other text:
   "memory": [{ "name": "exact talent name", "note": "one short factual line on what happened between her and the player this turn" }],
   "world_ticker": ["1-2 short lines on what talents elsewhere are up to right now"],
   "options": [{ "type": "Flirt / Tease", "text": "action or line" }, { "type": "Professional / Supportive", "text": "..." }, { "type": "Wildcard / Chaotic", "text": "..." }],
-  "advance_time": true
+  "minutes": 15,
+  "day_ends": false
 }
 stats, affection and synergy are CHANGES this turn (e.g. -5, 3; at most ±15), not totals; funds is a yen change. List only talents the player interacted with in "relationships" and "memory" (memory notes record events and promises, never new personality traits). In "world_updates" list anyone whose place or activity changed in the story (someone who joins the player must be moved to the player's place; someone who leaves, moved away). The game moves the rest on its own. Affection and synergy are not linear: a careless remark can cost more than a gift earns. Give 3 options, at least one about seeking out someone elsewhere.`;
 }

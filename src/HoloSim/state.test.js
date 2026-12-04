@@ -10,7 +10,7 @@ const never = () => 0.99; // rng that never triggers drift
 
 test("a turn clamps stats, caps swings and advances the clock", () => {
   const s0 = newGame({ name: "Ren", role: "rookie" });
-  assert.equal(clockText(s0), "Day 1 | Monday | Morning");
+  assert.equal(clockText(s0), "Day 1 | Monday | 9:00 AM");
   const s1 = applyResult(s0, {
     narration: "Calli nods.",
     stats: { energy: 50, stress: -5, funds: -3000 },
@@ -23,14 +23,28 @@ test("a turn clamps stats, caps swings and advances the clock", () => {
   assert.deepEqual(s1.rel["Mori Calliope"], { affection: 25, synergy: 14, status: "Curious", unlocked: [] });
   assert.deepEqual(s1.options.map((o) => o.text), ["Say hi", "Wink"]);
   assert.equal(s1.log.length, 2);
-  assert.equal(clockText(s1), "Day 1 | Monday | Afternoon");
+  assert.equal(clockText(s1), "Day 1 | Monday | 9:30 AM"); // no "minutes" given: half an hour
   assert.equal(s0.log.length, 0); // input not mutated
 });
 
-test("the opening turn doesn't advance time; Late Night rolls into the next day", () => {
+test("time passes as long as the action takes; the day ends at midnight or when you sleep", () => {
   const s0 = newGame({ name: "", role: "manager" });
-  assert.equal(applyResult(s0, { narration: "Hi" }, null).slot, 0);
-  assert.equal(clockText(applyResult({ ...s0, slot: 3 }, { narration: "Zzz" }, "Sleep", never)), "Day 2 | Tuesday | Morning");
+  assert.equal(applyResult(s0, { narration: "Hi" }, null).minutes, s0.minutes); // the opening turn takes no time
+  const chat = applyResult(s0, { narration: ".", minutes: 10 }, "I say hi.", never);
+  assert.equal(clockText(chat), "Day 1 | Monday | 9:10 AM");
+  assert.equal(chat.slot, 0); // still morning
+  assert.equal(applyResult(s0, { narration: ".", minutes: 2 }, "Hi.", never).minutes, 9 * 60 + 5); // at least 5 minutes
+  assert.equal(applyResult(s0, { narration: ".", minutes: 999 }, "I sleep in.", never).minutes, 15 * 60); // at most 6 hours
+  const lunch = applyResult(s0, { narration: ".", minutes: 180 }, "We talk for hours.", never);
+  assert.equal(lunch.slot, 1); // noon: afternoon
+  const late = { ...s0, slot: 3, minutes: 23 * 60 + 50, location: "Karaoke Box" };
+  const next = applyResult(late, { narration: "Goodnight!", minutes: 20 }, "One more song.", never);
+  assert.equal(clockText(next), "Day 2 | Tuesday | 9:00 AM");
+  assert.equal(next.location, "Your Apartment"); // you went home
+  assert.equal(next.recap.day, 1);
+  const early = applyResult(s0, { narration: "You turn in.", minutes: 20, day_ends: true }, "I go home to sleep.", never);
+  assert.equal(early.day, 2);
+  assert.equal(migrate({ log: [], slot: 2 }).minutes, 17 * 60); // old saves get a time
 });
 
 test("the player's gender is kept, and an unknown one falls back to male", () => {
@@ -97,7 +111,7 @@ test("milestones unlock once and stay; memory notes are kept per talent", () => 
 
 test("the day's end leaves a recap, and a new day starts clean", () => {
   let s = newGame({ name: "", role: "rookie" });
-  s = applyResult({ ...s, slot: 3 }, { narration: ".", stats: { stress: 10 }, relationships: [{ name: "Usada Pekora", affection: 5 }] }, "I stay up.", never);
+  s = applyResult({ ...s, slot: 3, minutes: 23 * 60 + 30 }, { narration: ".", minutes: 60, stats: { stress: 10 }, relationships: [{ name: "Usada Pekora", affection: 5 }] }, "I stay up.", never);
   assert.equal(s.recap.day, 1);
   assert.equal(s.recap.stats.stress, 10);
   assert.deepEqual(s.recap.bonds, [{ name: "Usada Pekora", affection: 5, synergy: 0 }]);
@@ -108,7 +122,7 @@ test("the day's end leaves a recap, and a new day starts clean", () => {
 test("scheduled events gather their crew, but never from the player's scene", () => {
   let s = newGame({ name: "", role: "manager" }); // Monday morning; the planning meeting is Monday afternoon
   s = { ...s, where: { ...s.where, "Usada Pekora": { place: s.location, doing: "chatting" } } };
-  s = applyResult(s, { narration: "." }, "I wait.", () => 0);
+  s = applyResult(s, { narration: ".", minutes: 180 }, "I wait.", () => 0); // into the afternoon
   assert.equal(s.event.title, "Weekly planning meeting");
   assert.equal(s.event.crew.length, 4);
   for (const n of s.event.crew) assert.deepEqual(s.where[n], { place: "Staff Office", doing: "Weekly planning meeting" });
@@ -135,7 +149,7 @@ test("role goals: progress, a win, and the season's end", () => {
   assert.equal(goalProgress(s).done, false);
   const won = applyResult({ ...s, stats: { ...s.stats, funds: 300000, reputation: 60 } }, { narration: "." }, "I sell.", never);
   assert.deepEqual(won.ending, { won: true, day: 1 });
-  const late = applyResult({ ...s, day: 30, slot: 3 }, { narration: "." }, "I sleep.", never);
+  const late = applyResult({ ...s, day: 30 }, { narration: ".", day_ends: true }, "I sleep.", never);
   assert.deepEqual(late.ending, { won: false, day: 31 });
   assert.deepEqual(migrate({ log: [], slot: 0, stats: s.stats, rel: {}, player: s.player }).inventory, []); // old saves gain a bag
 });
@@ -190,4 +204,14 @@ test("outfits follow the place and fall back to the default", () => {
 test("every sprite image has a measured crop box", () => {
   for (const t of TALENTS) assert.match(outfitOf(t.name, "Staff Office").crop || "", /^inset\(/, t.name);
   for (const [n, list] of Object.entries(OUTFITS)) for (const o of list) assert.ok(BOXES[o.slice(2)], `${n} ${o}`);
+});
+
+test("the Game Master is told the time, what's left of the day, and when a new day begins", async () => {
+  const { buildSystemPrompt } = await import("./engine.js");
+  const s = newGame({ name: "", role: "manager" });
+  const p = buildSystemPrompt(s, "Hi");
+  assert.match(p, /it is 9:00 AM \(Morning\); the day ends at midnight, 900 minutes from now/);
+  assert.doesNotMatch(p, /A NEW DAY/);
+  const next = applyResult({ ...s, minutes: 23 * 60 + 50 }, { narration: "Goodnight." }, "I head home.", never);
+  assert.match(buildSystemPrompt(next, "I wake up."), /A NEW DAY/);
 });

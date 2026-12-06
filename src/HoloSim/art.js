@@ -85,8 +85,9 @@ export const spriteOf = (name) => (ART[name] ? BASE + ART[name][1] : "");
 // casual clothes in town (a kimono is in the mix on Sundays), loungewear at home. Each entry lists outfit kinds
 // to try in order; she falls back to her default when she has none of them. The pick is fixed per talent per
 // day, so her outfit doesn't flicker between turns.
-const WEAR = { "3D Studio": ["s"], Akihabara: ["c"], Shibuya: ["c"], "Karaoke Box": ["c"], "Home (offline)": ["h", "c"], "Your Apartment": ["h", "c"] };
-const KIND = { s: "a stage outfit", c: "casual clothes", h: "loungewear", k: "a kimono" };
+const WEAR = { "3D Studio": ["s"], Akihabara: ["c"], Shibuya: ["c"], "Karaoke Box": ["c"], "Home (offline)": ["h", "c"], "Your Apartment": ["h", "c"],
+  "Kanda Shrine": ["kc"], "Odaiba Beach": ["w", "c"], "Convention Hall": ["sc"] };
+const KIND = { s: "a stage outfit", c: "casual clothes", h: "loungewear", k: "a kimono", w: "a swimsuit" };
 export function outfitOf(name, place, day = 1) {
   const sunday = day % 7 === 0;
   for (const kinds of WEAR[place] || []) {

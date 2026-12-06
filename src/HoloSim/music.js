@@ -17,7 +17,7 @@ export const MOOD_LABEL = { morning: "Morning", work: "At work", town: "Out in t
 
 export function moodOf(s) {
   const here = Object.keys(s.where || {}).filter((n) => s.where[n].place === s.location);
-  if (s.event && s.event.place === s.location) return "event";
+  if ((s.event && s.event.place === s.location) || (s.happening?.place === s.location && s.slot < 3)) return "event";
   if (here.some((n) => s.rel?.[n]?.lover || (s.location === "Your Apartment" && s.rel?.[n]?.affection >= 60))) return "romance";
   if (s.location === "Your Apartment") return s.slot === 3 ? "night" : "home";
   if (s.slot === 3) return "night";

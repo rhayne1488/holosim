@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import "./holosim.css";
-import { DISTRICTS, GENDERS, LOCATIONS, MILESTONES, ROLES, SCHEDULE, SEASON_DAYS, SHOP, TALENTS } from "./data.js";
-import { SLOTS, WEEK, buy, castIn, clockText, goalProgress, migrate, newGame, payFor, removeItem, tendencyOf, tierOf, timeText, unlocked } from "./state.js";
+import { ACHIEVEMENTS, BIRTHDAYS, DIFFICULTIES, DISTRICTS, ENDINGS, GENDERS, LOCATIONS, MILESTONES, ROLES, SCHEDULE, SHOP, TALENTS } from "./data.js";
+import { SLOTS, WEEK, anniversariesOn, birthdaysOn, buy, castIn, clockText, dateText, goalProgress, migrate, newGame, newGamePlus, payFor, removeItem, seasonDays,
+  tendencyOf, tierOf, timeText, unlocked } from "./state.js";
 import { MOOD_LABEL, moodOf, playMusic } from "./music.js";
 import { outfitOf, portraitOf } from "./art.js";
 import { runTurn } from "./engine.js";
@@ -78,6 +79,8 @@ function NewGame({ onStart, onBack }) {
   const [name, setName] = useState("");
   const [role, setRole] = useState(ROLES[0].id);
   const [gender, setGender] = useState(GENDERS[0].id);
+  const [difficulty, setDifficulty] = useState("normal");
+  const days = DIFFICULTIES.find((d) => d.id === difficulty).days;
   return (
     <div className="hs-card hs-new">
       <h2>New Game</h2>
@@ -97,14 +100,23 @@ function NewGame({ onStart, onBack }) {
           <label key={r.id} className={`hs-role ${role === r.id ? "on" : ""}`}>
             <input type="radio" name="role" checked={role === r.id} onChange={() => setRole(r.id)} />
             <b>{r.label}</b><span className="hs-muted">{r.note} Start: ¥{r.stats.funds.toLocaleString()}, Rep {r.stats.reputation}</span>
-            <span className="hs-role-goal"><Icon name="trophy" size={14} /> Goal in {SEASON_DAYS} days: {r.goal.map(([, label, target]) => `${label}: ${target.toLocaleString()}`).join(", ")}</span>
+            <span className="hs-role-goal"><Icon name="trophy" size={14} /> Goal in {days} days: {r.goal.map(([, label, target]) => `${label}: ${target.toLocaleString()}`).join(", ")}</span>
+          </label>
+        ))}
+      </fieldset>
+      <fieldset className="hs-difficulty">
+        <legend>Difficulty</legend>
+        {DIFFICULTIES.map((d) => (
+          <label key={d.id} className={`hs-role ${difficulty === d.id ? "on" : ""}`}>
+            <input type="radio" name="difficulty" checked={difficulty === d.id} onChange={() => setDifficulty(d.id)} />
+            <b>{d.label}</b><span className="hs-muted">{d.note}</span>
           </label>
         ))}
       </fieldset>
       <p className="hs-muted">All {TALENTS.length} hololive talents are active, each going about her own day across Tokyo. Who you meet is up to you.</p>
       <div className="hs-row">
         <button onClick={onBack}>Back</button>
-        <button className="hs-primary" onClick={() => onStart(newGame({ name, role, gender }))}>Start Day 1</button>
+        <button className="hs-primary" onClick={() => onStart(newGame({ name, role, gender, difficulty }))}>Start Day 1</button>
       </div>
     </div>
   );
@@ -151,7 +163,7 @@ function Profile({ state, name, busy, act, onClose }) {
         <img className="hs-profile-sprite" src={fit.src} style={{ objectViewBox: fit.crop }} alt={`${name} in ${fit.kind}`} referrerPolicy="no-referrer" />
         <div>
           <div className="hs-row"><h2>{name}</h2><button className="hs-icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" /></button></div>
-          <p className="hs-muted">hololive {t.branch} · {t.unit}</p>
+          <p className="hs-muted">hololive {t.branch} · {t.unit}{BIRTHDAYS[name] && <> · <Icon name="cake" size={14} /> {longDate(BIRTHDAYS[name])}</>}</p>
           <p><Icon name={l.icon} size={16} /> {w.place}, {w.doing}{here && " (with you)"} · wearing {fit.kind}</p>
           {r ? <>
             <Gauge icon="heart" label="Affection" value={r.affection} />
@@ -223,20 +235,96 @@ function Recap({ recap, onClose }) {
   );
 }
 
-function Ending({ state, onKeep, onMenu }) {
-  const { won, day } = state.ending;
+// An ending never ends the save: Keep playing goes on from here, and other endings can still be found.
+function Ending({ state, onKeep, onMenu, onPlus }) {
+  const e = ENDINGS.find((x) => x.id === state.ending.id) || ENDINGS[0];
   return (
-    <Modal label="Season over" onClose={onKeep} className="hs-recap">
-      <h2><Icon name={won ? "trophy" : "calendar"} /> {won ? `Goal reached on Day ${day}!` : "The season is over"}</h2>
-      <p>{won
-        ? "You did what you came to do. Everyone at the agency has noticed."
-        : `${SEASON_DAYS} days have passed without reaching your goal. There's always next season.`}</p>
+    <Modal label={e.title} onClose={onKeep} className="hs-recap">
+      <h2><Icon name={e.id === "romance" ? "heart" : e.id === "goal" || e.id === "star" ? "trophy" : "calendar"} /> {e.title} <small className="hs-muted">Day {state.ending.day}</small></h2>
+      <p>{e.text.replace("{name}", state.ending.name || "her")}</p>
       <GoalList state={state} />
+      <p className="hs-muted">Endings found: {state.endings.length} of {ENDINGS.length}. This save keeps going: keep playing to find the others, or start a New Game+ (also in the Journal).</p>
       <div className="hs-row">
         <button onClick={onMenu}>Main menu</button>
+        <button onClick={onPlus}>New Game+</button>
         <button className="hs-primary" onClick={onKeep} autoFocus>Keep playing</button>
       </div>
     </Modal>
+  );
+}
+
+// A new season keeping one bond. Saved to a slot you pick (an empty one by default, so this save stays).
+function NewGamePlus({ state, slot, onStart, onClose }) {
+  const bonds = Object.entries(state.rel).sort(([, a], [, b]) => b.affection - a.affection);
+  const [keep, setKeep] = useState(bonds[0]?.[0] || "");
+  const used = (n) => (n === slot ? true : readSave(n)?.log?.length > 0);
+  const [to, setTo] = useState(() => SAVE_SLOTS.find((n) => !used(n)) || slot);
+  return (
+    <Modal label="New Game+" onClose={onClose} className="hs-recap">
+      <h2><Icon name="sparkle" /> New Game+</h2>
+      <p>A new season as {state.player.name}, same role and difficulty. Keep one bond (her affection, milestones, memories and your dates) and all your achievements; everyone else starts fresh.</p>
+      <label className="hs-field">Keep your bond with
+        <select value={keep} onChange={(e) => setKeep(e.target.value)}>
+          <option value="">Nobody</option>
+          {bonds.map(([n, r]) => <option key={n} value={n}>{n} ({tierOf(r).label}, affection {r.affection})</option>)}
+        </select>
+      </label>
+      <label className="hs-field">Save it in
+        <select value={to} onChange={(e) => setTo(Number(e.target.value))}>
+          {SAVE_SLOTS.map((n) => <option key={n} value={n}>Slot {n}{n === slot ? " (replaces this save)" : used(n) ? " (replaces the game there)" : " (empty)"}</option>)}
+        </select>
+      </label>
+      <div className="hs-row">
+        <button onClick={onClose}>Cancel</button>
+        <button className="hs-primary" onClick={() => onStart(newGamePlus(state, keep), to)}>Start New Game+</button>
+      </div>
+    </Modal>
+  );
+}
+
+const longDate = ([m, d]) => new Date(Date.UTC(2028, m - 1, d)).toLocaleDateString("en", { month: "long", day: "numeric", timeZone: "UTC" }); // 2028: has a Feb 29
+
+function JournalTab({ state, onPlus }) {
+  return (
+    <>
+      <section>
+        <h3><Icon name="medal" size={18} /> Achievements <small className="hs-muted">{state.achievements.length} of {ACHIEVEMENTS.length}</small></h3>
+        <ul className="hs-achievements">
+          {ACHIEVEMENTS.map((a) => {
+            const has = state.achievements.includes(a.id);
+            return <li key={a.id} className={has ? "on" : ""}><Icon name={has ? "medal" : "lock"} size={16} /><span><b>{a.label}</b><small className="hs-muted">{a.note}</small></span></li>;
+          })}
+        </ul>
+      </section>
+      <section>
+        <h3><Icon name="trophy" size={18} /> Endings <small className="hs-muted">{state.endings.length} of {ENDINGS.length}</small></h3>
+        <ul className="hs-achievements">
+          {ENDINGS.map((e) => {
+            const has = state.endings.includes(e.id);
+            return <li key={e.id} className={has ? "on" : ""}><Icon name={has ? "trophy" : "lock"} size={16} /><span><b>{has ? e.title : "???"}</b></span></li>;
+          })}
+        </ul>
+        {state.endings.length > 0
+          ? <button onClick={onPlus}><Icon name="sparkle" size={16} /> Start a New Game+</button>
+          : <p className="hs-muted">Reach any ending to unlock New Game+. Reaching one never ends this save.</p>}
+      </section>
+      <section>
+        <h3><Icon name="heart" size={18} /> Dates <small className="hs-muted">{state.dates.length}</small></h3>
+        {state.dates.length ? (
+          <div className="hs-gallery">
+            {[...state.dates].reverse().map((d, i) => {
+              const f = outfitOf(d.name, d.place, d.day);
+              return (
+                <figure key={i}>
+                  <img src={f.src} style={{ objectViewBox: f.crop }} alt={`${d.name} on your date`} loading="lazy" referrerPolicy="no-referrer" />
+                  <figcaption><b>{d.name}</b><small className="hs-muted">{d.place} · Day {d.day}{d.date && `, ${d.date}`}</small><span>{d.note}</span></figcaption>
+                </figure>
+              );
+            })}
+          </div>
+        ) : <p className="hs-muted">No dates yet. From affection 60 you can ask someone out.</p>}
+      </section>
+    </>
   );
 }
 
@@ -256,12 +344,37 @@ function WeekTab({ state, busy, act }) {
   const today = (state.day - 1) % 7;
   const bag = Object.entries(state.inventory.reduce((m, i) => ({ ...m, [i]: (m[i] || 0) + 1 }), {}));
   const pay = payFor(state);
+  const bdays = birthdaysOn(state), annis = anniversariesOn(state);
+  const coming = [];
+  for (let d = state.day + 1; d <= state.day + 14; d++) {
+    for (const n of birthdaysOn(state, d)) coming.push({ d, n, what: "birthday" });
+    for (const a of anniversariesOn(state, d)) coming.push({ d, n: a.name, what: `${a.years}-year debut anniversary` });
+  }
   return (
     <>
       <section>
-        <h3><Icon name="trophy" size={18} /> Season goal <small className="hs-muted">Day {Math.min(state.day, SEASON_DAYS)} of {SEASON_DAYS}</small></h3>
+        <h3><Icon name="trophy" size={18} /> Season goal <small className="hs-muted">{state.day > seasonDays(state)
+          ? `Season over · free play, Day ${state.day}` : `Day ${state.day} of ${seasonDays(state)}`}</small></h3>
         <GoalList state={state} />
       </section>
+      {(state.happening || bdays.length > 0 || annis.length > 0) && (
+        <section className="hs-event-now">
+          <h3><Icon name="sparkle" size={18} /> Today, {dateText(state)}</h3>
+          {state.happening && <p><b>{state.happening.title}.</b> {state.happening.note.replace(/the player/g, "you")}</p>}
+          {bdays.map((n) => <p key={n}><Icon name="cake" size={16} /> <b>{n}</b>'s birthday! Gains with her count 1.5×.</p>)}
+          {annis.map((a) => <p key={a.name}><Icon name="star" size={16} /> <b>{a.name}</b>'s {a.years}-year debut anniversary.</p>)}
+        </section>
+      )}
+      {coming.length > 0 && (
+        <section>
+          <h3><Icon name="cake" size={18} /> Coming up</h3>
+          <ul className="hs-requests">
+            {coming.map((c) => (
+              <li key={c.n + c.d}><Face name={c.n} size={32} /><span><b>{c.n}</b> {c.what}</span><em>{dateText(state, c.d)}</em></li>
+            ))}
+          </ul>
+        </section>
+      )}
       <section>
         <h3><Icon name="yen" size={18} /> Today's work <small className="hs-muted">pay so far ¥{pay.total.toLocaleString()}{pay.stressed && " (stressed: −25%)"}</small></h3>
         <p className="hs-muted">Paid at day's end: base pay, plus synergy you build, requests you help with, and agency events you show up to.</p>
@@ -457,7 +570,7 @@ function PlaceCard({ state, setState, place, busy, act, onProfile }) {
   );
 }
 
-function Play({ state, setState, onMenu, onSettings, theme, setTheme }) {
+function Play({ state, setState, slot, onNewGamePlus, onMenu, onSettings, theme, setTheme }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null); // { msg, opening } so Retry knows what to resend
   const [queue, setQueue] = useState([]); // actions waiting to be sent together: { text, after? }
@@ -466,6 +579,7 @@ function Play({ state, setState, onMenu, onSettings, theme, setTheme }) {
   const [tab, setTab] = useState("map");
   const [selected, setSelected] = useState(state.location);
   const [profile, setProfile] = useState(null);
+  const [plus, setPlus] = useState(false); // the New Game+ chooser
   const [view, setView] = useState("story"); // phones show one pane at a time: the story or the side panel
   const [sortBy, setSortBy] = useState("affection");
   const [shown, setShown] = useState(12); // log entries shown; older ones fold away
@@ -529,7 +643,7 @@ function Play({ state, setState, onMenu, onSettings, theme, setTheme }) {
         <img src={`${import.meta.env.BASE_URL}hs-logo.svg`} alt="" width="36" height="36" />
         <div className="hs-clock">
           <b><Icon name={SLOT_ICON[state.slot]} size={18} /> {timeText(state.minutes)} <small>{SLOTS[state.slot]}</small></b>
-          <small>{clockText(state).split(" | ").slice(0, 2).join(" · ")} · {state.location}</small>
+          <small>{clockText(state).split(" | ").slice(0, 2).join(" · ")}, {dateText(state)}{birthdaysOn(state).length > 0 && <span title={`Birthday: ${birthdaysOn(state).join(", ")}`}> <Icon name="cake" size={13} /></span>} · {state.location}</small>
         </div>
         <div className="hs-gauges">
           <Gauge icon="bolt" label="Energy" value={st.energy} warn={st.energy < 20}
@@ -599,7 +713,7 @@ function Play({ state, setState, onMenu, onSettings, theme, setTheme }) {
 
       <aside className="hs-side">
         <div className="hs-tabs" role="tablist">
-          {[["map", "map", "Map"], ["bonds", "heart", `Bonds (${Object.keys(state.rel).length})`], ["week", "calendar", "Week"]].map(([id, icon, label]) => (
+          {[["map", "map", "Map"], ["bonds", "heart", `Bonds (${Object.keys(state.rel).length})`], ["week", "calendar", "Week"], ["journal", "medal", "Journal"]].map(([id, icon, label]) => (
             <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? "on" : ""} onClick={() => setTab(id)}><Icon name={icon} size={16} /> {label}</button>
           ))}
         </div>
@@ -633,9 +747,10 @@ function Play({ state, setState, onMenu, onSettings, theme, setTheme }) {
           </div>
         )}
         {tab === "week" && <div className="hs-tab-body"><WeekTab state={state} busy={busy} act={enqueue} /></div>}
+        {tab === "journal" && <div className="hs-tab-body"><JournalTab state={state} onPlus={() => setPlus(true)} /></div>}
       </aside>
       <nav className="hs-bottom-nav" aria-label="Panels">
-        {[["story", "book", "Story"], ["map", "map", "Map"], ["bonds", "heart", "Bonds"], ["week", "calendar", "Week"]].map(([id, icon, label]) => {
+        {[["story", "book", "Story"], ["map", "map", "Map"], ["bonds", "heart", "Bonds"], ["week", "calendar", "Week"], ["journal", "medal", "Journal"]].map(([id, icon, label]) => {
           const on = id === "story" ? view === "story" : view === "side" && tab === id;
           return <button key={id} className={on ? "on" : ""} aria-pressed={on} onClick={() => { if (id === "story") setView("story"); else { setView("side"); setTab(id); } }}>
             <Icon name={icon} size={20} /><span>{label}</span></button>;
@@ -660,9 +775,11 @@ function Play({ state, setState, onMenu, onSettings, theme, setTheme }) {
           </div>
         </section>
       )}
+      {plus && <NewGamePlus state={state} slot={slot} onStart={(next, n) => { setPlus(false); onNewGamePlus(next, n); }} onClose={() => setPlus(false)} />}
       {!busy && state.recap && <Recap recap={state.recap} onClose={() => setState({ ...state, recap: null })} />}
       {!busy && !state.recap && state.ending && !state.ending.seen && (
-        <Ending state={state} onMenu={onMenu} onKeep={() => setState({ ...state, ending: { ...state.ending, seen: true } })} />
+        <Ending state={state} onMenu={onMenu} onKeep={() => setState({ ...state, ending: { ...state.ending, seen: true } })}
+          onPlus={() => { setState({ ...state, ending: { ...state.ending, seen: true } }); setPlus(true); }} />
       )}
     </div>
   );
@@ -727,6 +844,10 @@ export default function HoloSimGame() {
     if (used && !confirm(`Start a new game in slot ${n}? The game saved there will be replaced.`)) return;
     setSlot(n); setScreen("new");
   };
+  const startPlus = (next, n) => {
+    if (readSave(n)?.log?.length && !confirm(`Start the New Game+ in slot ${n}? The game saved there will be replaced.`)) return;
+    setSlot(n); setState(next);
+  };
   const remove = (n) => {
     if (!confirm(`Delete the game in slot ${n}? This can't be undone.`)) return;
     localStorage.removeItem(saveKey(n));
@@ -764,7 +885,7 @@ export default function HoloSimGame() {
       )}
       {screen === "new" && <NewGame onBack={() => setScreen("menu")} onStart={(s) => { setState(s); setScreen("play"); }} />}
       {screen === "play" && state && (
-        <Play state={state} setState={setState} theme={theme} setTheme={setTheme}
+        <Play key={`${slot}-${state.ngPlus || 0}`} state={state} setState={setState} slot={slot} onNewGamePlus={startPlus} theme={theme} setTheme={setTheme}
           onMenu={() => setScreen("menu")} onSettings={() => setShowSettings(true)} />
       )}
       {saveError && <p className="hs-error" role="alert">{saveError}</p>}

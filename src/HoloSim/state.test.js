@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyResult, buy, castIn, clockText, formGroups, goalProgress, hereWith, migrate, newGame, payFor, placeOf, removeItem, tierOf } from "./state.js";
+import { anniversariesOn, applyResult, birthdaysOn, buy, castIn, clockText, dateText, formGroups, goalProgress, hereWith, migrate, newGame, newGamePlus, payFor, placeOf,
+  removeItem, seasonDays, tierOf } from "./state.js";
 import { LOCATIONS, PLACES, TALENTS } from "./data.js";
 import { outfitOf, portraitOf, spriteOf } from "./art.js";
 import { BOXES } from "./boxes.js";
@@ -104,7 +105,7 @@ test("milestones unlock once and stay; memory notes are kept per talent", () => 
   s = applyResult(s, { narration: ".", relationships: [{ name: "Usada Pekora", affection: 10 }, { name: "Not Real", affection: 5 }],
     memory: [{ name: "Usada Pekora", note: "You promised her a rematch." }, { name: "Not Real", note: "x" }] }, "I play.", never);
   assert.deepEqual(s.rel["Usada Pekora"].unlocked, ["contact"]);
-  assert.deepEqual(s.unlocks, ["Usada Pekora: Traded contacts"]);
+  assert.deepEqual(s.unlocks, ["Usada Pekora: Traded contacts", "Achievement: First friend"]);
   assert.equal(s.rel["Not Real"], undefined);
   assert.deepEqual(s.memory, { "Usada Pekora": ["Day 1: You promised her a rematch."] });
   s = applyResult(s, { narration: ".", relationships: [{ name: "Usada Pekora", affection: -15 }] }, "I tease.", never);
@@ -150,9 +151,10 @@ test("role goals: progress, a win, and the season's end", () => {
   const s = newGame({ name: "", role: "indie" });
   assert.equal(goalProgress(s).done, false);
   const won = applyResult({ ...s, stats: { ...s.stats, funds: 300000, reputation: 60 } }, { narration: "." }, "I sell.", never);
-  assert.deepEqual(won.ending, { won: true, day: 1 });
+  assert.deepEqual(won.ending, { id: "goal", day: 1, name: null, seen: false });
   const late = applyResult({ ...s, day: 30, slot: 2, minutes: 21 * 60 }, { narration: ".", day_ends: true }, "I sleep.", never);
-  assert.deepEqual(late.ending, { won: false, day: 31 });
+  assert.deepEqual(late.ending, { id: "season", day: 31, name: null, seen: false });
+  assert.deepEqual(migrate({ log: [], slot: 0, stats: s.stats, rel: {}, player: s.player, ending: { won: true, day: 9 } }).endings, ["goal"]); // old single ending
   assert.deepEqual(migrate({ log: [], slot: 0, stats: s.stats, rel: {}, player: s.player }).inventory, []); // old saves gain a bag
 });
 
@@ -259,7 +261,7 @@ test("daily pay: base, synergy, requests and events; less when stressed", () => 
   assert.equal(s.requests.length, 3);
   s = applyResult(s, { narration: ".", relationships: [{ name: asked, synergy: 5 }], requests_done: [asked, asked] }, "I help.", never);
   assert.equal(s.today.requests, 1); // once per request
-  assert.deepEqual(payFor(s), { base: 6000, work: 5000, stressed: false, total: 11000 });
+  assert.deepEqual(payFor(s), { base: 6000, work: 5000, stressed: false, rate: 1, total: 11000 });
   assert.equal(payFor({ ...s, stats: { ...s.stats, stress: 80 } }).total, 8250);
   const funds = s.stats.funds;
   s = applyResult({ ...s, minutes: 23 * 60 + 50, slot: 3 }, { narration: "." }, "Late.", never);
@@ -300,4 +302,86 @@ test("garbage replies never crash or corrupt the state", () => {
     assert.equal(Object.keys(s.where).length, TALENTS.length);
     assert.equal(typeof s.location, "string");
   }
+});
+
+test("after an ending you keep playing, and later endings still come, each once", () => {
+  let s = newGame({ name: "", role: "indie" });
+  s = applyResult({ ...s, day: 30, slot: 2, minutes: 21 * 60 }, { narration: ".", day_ends: true }, "Sleep.", never);
+  assert.equal(s.ending.id, "season");
+  s = { ...s, ending: { ...s.ending, seen: true } };
+  s = applyResult(s, { narration: "." }, "Keep going.", never); // day 31 goes on as normal
+  assert.equal(s.day, 31);
+  assert.equal(s.ending.seen, true); // no repeat
+  s = applyResult({ ...s, stats: { ...s.stats, reputation: 99 } }, { narration: ".", stats: { reputation: 5 } }, "Big stream.", never);
+  assert.equal(s.ending.id, "star");
+  assert.deepEqual(s.endings, ["season", "star"]);
+  s = applyResult({ ...s, stats: { ...s.stats, funds: 300000 } }, { narration: "." }, "Sell.", never);
+  assert.equal(s.ending.id, "goal"); // the goal still counts after the season
+  s = { ...s, rel: { "Houshou Marine": { affection: 95, synergy: 10, status: "", unlocked: [], lover: true, tendency: "devoted" } } };
+  s = applyResult(s, { narration: "." }, "Hug.", never);
+  assert.deepEqual(s.ending, { id: "romance", day: 31, name: "Houshou Marine", seen: false });
+});
+
+test("difficulty changes the season, the pay and how fast energy runs out", () => {
+  const easy = newGame({ name: "", role: "rookie", difficulty: "easy" }), hard = newGame({ name: "", role: "rookie", difficulty: "hard" });
+  assert.equal(seasonDays(easy), 45);
+  assert.equal(seasonDays(hard), 21);
+  assert.equal(payFor(easy).total, 6000);
+  assert.equal(payFor(hard).total, 3000);
+  const e = applyResult(easy, { narration: ".", minutes: 300 }, "Work.", never), h = applyResult(hard, { narration: ".", minutes: 300 }, "Work.", never);
+  assert.ok(e.stats.energy > h.stats.energy);
+  assert.equal(seasonDays(migrate({ log: [], slot: 0, player: easy.player, stats: easy.stats, rel: {} })), 30); // old saves: Normal
+});
+
+test("the calendar knows sourced birthdays and debut anniversaries; birthday gains count more", () => {
+  const s = { ...newGame({ name: "", role: "rookie" }), start: Date.UTC(2027, 4, 10) }; // Monday, May 10 2027
+  assert.equal(dateText(s), "May 10");
+  assert.equal(dateText(s, 6), "May 15");
+  assert.deepEqual(birthdaysOn(s, 6), ["Tokino Sora"]);
+  assert.ok(anniversariesOn({ ...s, start: Date.UTC(2027, 8, 6) }, 2).some((a) => a.name === "Tokino Sora" && a.years === 10)); // Sep 7
+  const bday = { ...s, day: 6 };
+  const r = applyResult(bday, { narration: ".", relationships: [{ name: "Tokino Sora", affection: 10 }] }, "Happy birthday!", never);
+  assert.equal(r.rel["Tokino Sora"].affection, 25); // 10 + 10 × 1.5
+  assert.ok(r.achievements.includes("birthday"));
+  const feb = { ...s, start: Date.UTC(2027, 1, 22) }; // 2027 has no Feb 29: Baelz celebrates on the 28th
+  assert.ok(birthdaysOn(feb, 7).includes("Hakos Baelz"));
+});
+
+test("happenings change the day: rain keeps everyone indoors, and some days start with a stat change", () => {
+  const s0 = newGame({ name: "", role: "rookie" });
+  assert.equal(s0.happening, null); // day 1 is plain
+  const rain = applyResult({ ...s0, minutes: 23 * 60 + 50, slot: 3 }, { narration: "." }, "Sleep.", () => 0); // rng 0 picks the first: rain
+  assert.equal(rain.happening.id, "rain");
+  for (const w of Object.values(rain.where)) assert.ok(!["Akihabara", "Shibuya", "Kanda Shrine", "Odaiba Beach"].includes(w.place), w.place);
+});
+
+test("dates go in the gallery, only with someone open to one, once a day", () => {
+  let s = newGame({ name: "", role: "manager" });
+  s = { ...s, rel: { "Usada Pekora": { affection: 65, synergy: 10, status: "", unlocked: ["contact", "date"] }, "Houshou Marine": { affection: 20, synergy: 10, status: "", unlocked: [] } } };
+  s = applyResult(s, { narration: "You stroll through Shibuya. It's lovely.", location: "Shibuya", date_with: "Pekora", memory: [{ name: "Usada Pekora", note: "Crepes in Shibuya." }] }, "Date!", never);
+  s = applyResult(s, { narration: ".", date_with: "Usada Pekora" }, "More date.", never);
+  s = applyResult(s, { narration: ".", date_with: "Houshou Marine" }, "Date?", never);
+  assert.deepEqual(s.dates.map((d) => [d.name, d.place, d.note]), [["Usada Pekora", "Shibuya", "Crepes in Shibuya."]]);
+  assert.ok(s.achievements.includes("date"));
+});
+
+test("New Game+ keeps the player, one bond, her memories and the achievements", () => {
+  let s = newGame({ name: "Ren", role: "rookie", difficulty: "hard" });
+  s = { ...s, achievements: ["friend"], rel: { "Usada Pekora": { affection: 90, synergy: 40, status: "", unlocked: ["contact"], lover: true, tendency: "shy" }, "Houshou Marine": { affection: 50, synergy: 5, status: "", unlocked: [] } },
+    memory: { "Usada Pekora": ["Day 3: a promise"], "Houshou Marine": ["x"] }, day: 25 };
+  const n = newGamePlus(s, "Usada Pekora");
+  assert.equal(n.day, 1);
+  assert.equal(n.player.name, "Ren");
+  assert.equal(n.difficulty, "hard");
+  assert.deepEqual(Object.keys(n.rel), ["Usada Pekora"]);
+  assert.equal(n.rel["Usada Pekora"].lover, true);
+  assert.deepEqual(n.memory, { "Usada Pekora": ["Day 3: a promise"] });
+  assert.deepEqual(n.achievements, ["friend", "ngplus"]);
+  assert.equal(n.ngPlus, 1);
+});
+
+test("the new places have aliases", () => {
+  assert.equal(placeOf("the shrine"), "Kanda Shrine");
+  assert.equal(placeOf("the beach at Odaiba"), "Odaiba Beach");
+  assert.equal(placeOf("the expo"), "Convention Hall");
 });

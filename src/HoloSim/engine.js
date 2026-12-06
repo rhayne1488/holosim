@@ -2,7 +2,7 @@
 import { callAI, extractJsonPayload } from "./ai.js";
 import { outfitOf } from "./art.js";
 import { GENDERS, LOCATIONS, MILESTONES, ROLES, TALENTS } from "./data.js";
-import { SLOTS, applyResult, castIn, clockText, goalProgress, hereWith, minutesLeft, tendencyOf, tierOf, timeText } from "./state.js";
+import { SLOTS, anniversariesOn, applyResult, birthdaysOn, castIn, clockText, dateText, goalProgress, hereWith, minutesLeft, tendencyOf, tierOf, timeText } from "./state.js";
 
 const profile = (t, notes, wearing) => `- ${t.name} (hololive ${t.branch} ${t.unit}), wearing ${wearing} (one of her official outfits)\n  Personality: ${t.personality}\n  Speech: ${t.speech}\n  Ties: ${t.ties}`
   + (notes?.length ? `\n  Her history with the player: ${notes.join(" / ")}` : "");
@@ -25,6 +25,11 @@ export function buildSystemPrompt(state, action) {
   const ev = state.event;
   const goal = goalProgress(state).parts.map((p) => `${p.label} ${p.value}/${p.target}`).join(", ");
   const st = state.stats;
+  const today = [
+    state.happening && `${state.happening.title}: ${state.happening.note}`,
+    ...birthdaysOn(state).map((n) => `It is ${n}'s birthday (from her official profile). Friends celebrate her; a wish or a gift from the player means a lot.`),
+    ...anniversariesOn(state).map((a) => `It is ${a.name}'s ${a.years}-year debut anniversary (from her official profile); she may be busy with a celebration stream.`),
+  ].filter(Boolean);
   const newDay = state.day > 1 && state.log.findLast((e) => e.role === "gm")?.day < state.day;
   return `You are the Game Master, narrative engine and character simulator for "HoloSim: Virtual Heartbeats", a sandbox dating and agency-management sim in the hololive universe. Blend consequence-driven world simulation with the charm, humor and character depth of a visual-novel dating sim.
 
@@ -37,7 +42,8 @@ PLACES (use these exact names):
 ${Object.entries(LOCATIONS).map(([n, l]) => `- ${n} [${l.area}]: ${l.blurb}`).join("\n")}
 "Home (streaming)" and "Home (offline)" are talents' own homes: the player can only reach someone there by message or call. Talents come to "Your Apartment" only when the player invites them and they accept.
 
-NOW: ${clockText(state)}. The player is at ${state.location}${LOCATIONS[state.location] ? ` — ${LOCATIONS[state.location].blurb}` : ""} Let the place shape the scene: its sights, sounds, what people do there and what's possible.${newDay ? "\nA NEW DAY: the player just woke up at home after yesterday ended. Open the day fresh, in the morning." : ""}
+NOW: ${clockText(state)} (${dateText(state)}). The player is at ${state.location}${LOCATIONS[state.location] ? ` — ${LOCATIONS[state.location].blurb}` : ""} Let the place shape the scene: its sights, sounds, what people do there and what's possible.${newDay ? "\nA NEW DAY: the player just woke up at home after yesterday ended. Open the day fresh, in the morning." : ""}${today.length ? `
+TODAY: ${today.join(" ")}` : ""}
 TIME: it is ${timeText(state.minutes)} (${SLOTS[state.slot]}); the day ends at midnight, ${minutesLeft(state)} minutes from now. Time passes only as long as the player's action really takes: a greeting or quick chat 5-20 minutes, a meal or long talk 30-90, a date, stream or rehearsal 2-4 hours; several actions in one turn add up. Report it in "minutes" and never skip ahead on your own. Everyone notices the time: talents greet by the time of day, think of lunch and dinner, mention their own plans and streams, and get sleepy late at night. If the action runs to midnight, or the player goes home to sleep in the evening (after 6 PM), wrap the day up in the narration (goodbyes, the player heads home and turns in) and set "day_ends": true. Never end the day earlier: a morning or afternoon action is just that action.
 HERE WITH THE PLAYER: ${here.join(", ") || "no talents right now"}.
 ${ev ? `AGENCY EVENT NOW: "${ev.title}" at ${ev.place}, with ${ev.crew.join(", ")}. It is part of their work today.` : "No agency event right now."}
@@ -59,7 +65,7 @@ PLAYER STATS: Energy ${st.energy}/100, Stress ${st.stress}/100, Reputation ${st.
 TODAY'S REQUESTS (small jobs talents need a hand with; helping is paid work):
 ${requests.join("\n") || "- none"}
 When the player actually finishes helping with one, list her name in "requests_done".
-MILESTONES (decided by the game, not you): a talent messages or calls the player only after "traded contacts", accepts a date only after "open to a date", and accepts an invitation to the player's apartment or a private collab only after "close". Without the milestone she declines kindly, in character. When someone goes along with the player (accepts an invitation home, walks with them somewhere), list her in "with_player" and the game brings her along. A talent at "special someone" may accept a confession: list her in "lovers" the turn she says yes (the game ignores it for anyone less close).
+MILESTONES (decided by the game, not you): a talent messages or calls the player only after "traded contacts", accepts a date only after "open to a date", and accepts an invitation to the player's apartment or a private collab only after "close". Without the milestone she declines kindly, in character. When someone goes along with the player (accepts an invitation home, walks with them somewhere), list her in "with_player" and the game brings her along. A talent at "special someone" may accept a confession: list her in "lovers" the turn she says yes (the game ignores it for anyone less close). When the player is out on a date with a talent this turn, put her name in "date_with" (otherwise leave it empty).
 RELATIONSHIPS SO FAR:
 ${rels.join("\n") || "- none yet"}
 
@@ -76,6 +82,7 @@ Reply with ONLY a JSON object, no other text:
   "with_player": [],
   "requests_done": [],
   "lovers": [],
+  "date_with": "",
   "minutes": 15,
   "day_ends": false
 }

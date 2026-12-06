@@ -316,10 +316,14 @@ export const LOCATIONS = {
     blurb: "The bright, glassy front lobby with the front desk, a schedule screen and a coffee bar; everyone passes through here.",
     doing: ["chatting by the front desk", "waiting for a meeting", "grabbing a coffee"],
     actions: ["Check the schedule screen for today's events", "Grab coffee for whoever's around", "Strike up small talk at the front desk"] },
-  "Akihabara": { area: "Akihabara", icon: "game", short: "Akiba", x: 73, y: 22, bg: ["#ffd0f0", "#b8a2ff"],
+  "Akihabara": { area: "Akihabara", icon: "game", short: "Akiba", x: 62, y: 22, bg: ["#ffd0f0", "#b8a2ff"],
     blurb: "Electric Town: game shops, anime goods, arcades and neon signs.",
     doing: ["shopping for games", "browsing anime goods", "at an arcade"],
     actions: ["Hunt for hololive merch in the shops", "Challenge someone at the arcade", "Browse retro games together"] },
+  "Kanda Shrine": { area: "Akihabara", icon: "shrine", short: "Shrine", x: 86, y: 22, bg: ["#ffe1d6", "#ffb08a"],
+    blurb: "A vermilion shrine on the hill above Electric Town: a gate, omikuji fortunes, ema plaques and stalls on festival days.",
+    doing: ["praying at the shrine", "drawing an omikuji fortune", "writing an ema wish"],
+    actions: ["Draw an omikuji fortune together", "Write a wish on an ema plaque", "Pray for a good season"] },
   "Shibuya": { area: "Shibuya", icon: "bag", short: "Shibuya", x: 61, y: 55, bg: ["#ffe0ec", "#ffb3cf"],
     blurb: "The scramble crossing, fashion shops and cafés; busy, bright and full of people.",
     doing: ["shopping", "at a café", "out with friends"],
@@ -328,7 +332,15 @@ export const LOCATIONS = {
     blurb: "Private karaoke rooms with tambourines and a drink bar; singers come here to practice or let loose.",
     doing: ["practicing songs at karaoke", "singing with friends"],
     actions: ["Book a room and sing your heart out", "Ask someone for a duet", "Cheer from the sofa with a tambourine"] },
-  "Your Apartment": { area: "Home", icon: "home", short: "Home", x: 80, y: 85, bg: ["#f2ece4", "#d9cbb8"],
+  "Odaiba Beach": { area: "Odaiba", icon: "wave", short: "Beach", x: 57, y: 85, bg: ["#c9f1ff", "#ffe9b0"],
+    blurb: "Odaiba Seaside Park: a sandy bay facing Rainbow Bridge, sea breeze, and city lights over the water at night.",
+    doing: ["walking along the beach", "watching the sea", "filming a short video by the water"],
+    actions: ["Walk along the shore", "Watch Rainbow Bridge light up", "Splash around at the water's edge"] },
+  "Convention Hall": { area: "Odaiba", icon: "hall", short: "Expo", x: 69, y: 85, bg: ["#e0e6ff", "#ffd1f0"],
+    blurb: "A giant convention center hosting fan expos, game shows and the agency's booth: crowds, stages and merch lines.",
+    doing: ["at a fan expo", "checking out the agency booth", "trying games at a game show"],
+    actions: ["Help run the agency booth", "Walk the expo floor", "Catch a stage show"] },
+  "Your Apartment": { area: "Home", icon: "home", short: "Home", x: 87, y: 85, bg: ["#f2ece4", "#d9cbb8"],
     blurb: "Your small apartment: a desk, a bed and a window onto the city. Talents only come here if you invite them.",
     doing: [],
     actions: ["Rest and recharge", "Stream from home", "Message someone to catch up"] },
@@ -343,7 +355,8 @@ export const DISTRICTS = [
   { name: "hololive HQ", x: 4, y: 4, w: 40, h: 92 },
   { name: "Akihabara", x: 50, y: 4, w: 46, h: 30 },
   { name: "Shibuya", x: 50, y: 38, w: 46, h: 31 },
-  { name: "Home", x: 50, y: 73, w: 46, h: 23 },
+  { name: "Odaiba", x: 50, y: 73, w: 27, h: 23 },
+  { name: "Home", x: 79, y: 73, w: 17, h: 23 },
 ];
 
 export const GENDERS = [
@@ -360,8 +373,55 @@ export const ROLES = [
     goal: [["funds", "Funds (¥)", 250000], ["reputation", "Reputation", 50]], stats: { energy: 85, stress: 20, reputation: 20, funds: 40000 } },
 ];
 
-// Each role's goal (above) must be met within one season.
+// Each role's goal (above) must be met within one season (30 days on Normal).
 export const SEASON_DAYS = 30;
+
+// pay: multiplier on daily pay; drain: minutes of activity per point of energy; days: season length.
+export const DIFFICULTIES = [
+  { id: "easy", label: "Easy", note: "45-day season, 1.5× pay, energy lasts longer.", pay: 1.5, drain: 30, days: 45 },
+  { id: "normal", label: "Normal", note: "30-day season.", pay: 1, drain: 20, days: 30 },
+  { id: "hard", label: "Hard", note: "21-day season, 0.75× pay, energy runs out fast.", pay: 0.75, drain: 14, days: 21 },
+];
+
+// Something different about some days, rolled each morning. `stats`: applied when the day starts; `indoors`: talents
+// stay out of the open-air places; `place`: where the day's buzz is; `collab`: a talent asks you for a collab (a request worth double).
+export const HAPPENINGS = [
+  { id: "rain", title: "Rainy day", note: "It's pouring all day; the streets and the beach are empty and everyone stays indoors.", indoors: true },
+  { id: "viral", title: "You went viral", note: "A clip of the player went viral overnight; people recognize them and talents have seen it.", stats: { reputation: 5 } },
+  { id: "rumor", title: "A rumor about you", note: "A silly rumor about the player is going around online; some talents tease them about it.", stats: { reputation: -3, stress: 10 } },
+  { id: "bonus", title: "Staff bonus", note: "Staff handed out a small bonus this morning; everyone is in a good mood.", stats: { funds: 10000 } },
+  { id: "cold", title: "Mild cold", note: "The player woke up with a mild cold: sniffly and slower; caring talents may fuss over them.", stats: { energy: -20 } },
+  { id: "festival", title: "Shrine festival", note: "A festival at Kanda Shrine today and tonight: food stalls, lanterns and yukata.", place: "Kanda Shrine" },
+  { id: "expo", title: "Fan expo", note: "A big fan expo at the Convention Hall today; the agency has a booth and talents drop by.", place: "Convention Hall" },
+  { id: "heat", title: "Heatwave", note: "A hot, sunny day; the beach is packed and everyone wants something cold.", place: "Odaiba Beach" },
+  { id: "collab", title: "Collab invite", note: "A talent asked the player to join a collab stream today.", collab: true },
+];
+export const HAPPENING_CHANCE = 0.6; // share of mornings that roll one
+
+// Endings: each can be reached once per save, and play goes on afterwards.
+export const ENDINGS = [
+  { id: "goal", title: "Goal reached", text: "You did what you came to do. Everyone at the agency has noticed." },
+  { id: "season", title: "The season is over", text: "The season ended before you reached your goal. The days go on, and so can you." },
+  { id: "romance", title: "Inseparable", text: "You and {name} are as close as two people can be. Whatever comes next, you face it together." },
+  { id: "star", title: "Agency star", text: "Your reputation is at its peak: everyone in the industry knows your name." },
+  { id: "burnout", title: "Running on empty", text: "Three burnouts this season. You need to take care of yourself before anything else." },
+];
+
+// Achievements, kept across New Game+.
+export const ACHIEVEMENTS = [
+  { id: "friend", label: "First friend", note: "Reach Friend with a talent." },
+  { id: "five", label: "Popular", note: "Be Friends or closer with five talents." },
+  { id: "lover", label: "Sweethearts", note: "Start dating a talent." },
+  { id: "date", label: "First date", note: "Go on a date." },
+  { id: "dates5", label: "Romantic", note: "Go on five dates." },
+  { id: "requests", label: "Helping hand", note: "Help with all three requests in one day." },
+  { id: "events", label: "Team player", note: "Show up to five agency events." },
+  { id: "birthday", label: "Happy birthday!", note: "Spend time with a talent on her birthday." },
+  { id: "rep50", label: "Rising name", note: "Reach 50 reputation." },
+  { id: "rich", label: "Well off", note: "Have ¥500,000." },
+  { id: "allnighter", label: "All-nighter", note: "Stay up until midnight." },
+  { id: "ngplus", label: "Second season", note: "Start a New Game+." },
+];
 
 // Agency events on fixed days (weekday 0 = Monday) and time blocks: when one starts, the game sends `size` talents there.
 export const SCHEDULE = [
@@ -429,3 +489,8 @@ export const REQUESTS = [
   "wants company for lunch to talk through stream ideas", "needs someone to check her collab schedule", "wants a practice partner for a dance routine",
   "needs help setting up new streaming equipment", "is looking for a karaoke partner to warm up her voice",
 ];
+
+// Birthdays [month, day] and YouTube debut dates [year, month, day], from each talent's Hololive Fan Wiki infobox (her
+// `source`), read Dec 2026. The HoloAN announcers list no birthday there, so they have none here.
+export const BIRTHDAYS = {"Tokino Sora": [5,15], "Sakura Miko": [3,5], "Hoshimachi Suisei": [3,22], "AZKi": [7,1], "Roboco": [5,23], "Shirakami Fubuki": [10,5], "Natsuiro Matsuri": [7,22], "Akai Haato": [8,10], "Aki Rosenthal": [2,17], "Nakiri Ayame": [12,13], "Yuzuki Choco": [2,14], "Oozora Subaru": [7,2], "Ookami Mio": [8,20], "Nekomata Okayu": [2,22], "Inugami Korone": [10,1], "Usada Pekora": [1,12], "Shiranui Flare": [4,2], "Shirogane Noel": [11,24], "Houshou Marine": [7,30], "Tsunomaki Watame": [6,6], "Tokoyami Towa": [8,8], "Himemori Luna": [10,10], "Yukihana Lamy": [11,15], "Momosuzu Nene": [3,2], "Shishiro Botan": [9,8], "Omaru Polka": [1,30], "La+ Darknesss": [5,25], "Takane Lui": [6,11], "Hakui Koyori": [3,15], "Kazama Iroha": [6,18], "Otonose Kanade": [4,20], "Ichijou Ririka": [5,12], "Juufuutei Raden": [2,4], "Todoroki Hajime": [6,7], "Isaki Riona": [5,29], "Koganei Niko": [7,25], "Mizumiya Su": [6,16], "Rindo Chihaya": [7,8], "Kikirara Vivi": [8,27], "Ayunda Risu": [1,15], "Moona Hoshinova": [2,15], "Airani Iofifteen": [7,15], "Kureiji Ollie": [10,13], "Anya Melfissa": [3,12], "Pavolia Reine": [9,9], "Vestia Zeta": [11,7], "Kaela Kovalskia": [8,30], "Kobo Kanaeru": [12,12], "Mori Calliope": [4,4], "Takanashi Kiara": [7,6], "Ninomae Ina'nis": [5,20], "IRyS": [3,7], "Ouro Kronii": [3,14], "Hakos Baelz": [2,29], "Shiori Novella": [5,2], "Koseki Bijou": [4,14], "Nerissa Ravencroft": [11,21], "Fuwawa Abyssgard": [2,1], "Mococo Abyssgard": [2,1], "Elizabeth Rose Bloodflame": [4,25], "Gigi Murin": [10,18], "Cecilia Immergreen": [11,11], "Raora Panthera": [5,11], "Achichi Mela": [4,16], "Sorashina Sopia": [6,13], "Suzuna Tsuzuri": [6,28], "Hyakuto Kyoko": [5,8]};
+export const DEBUTS = {"Tokino Sora": [2017,9,7], "Sakura Miko": [2018,8,1], "Hoshimachi Suisei": [2018,3,22], "AZKi": [2018,11,15], "Roboco": [2018,3,4], "Shirakami Fubuki": [2018,6,1], "Natsuiro Matsuri": [2018,6,1], "Akai Haato": [2018,6,2], "Aki Rosenthal": [2018,6,1], "Nakiri Ayame": [2018,9,3], "Yuzuki Choco": [2018,9,4], "Oozora Subaru": [2018,9,16], "Ookami Mio": [2018,12,7], "Nekomata Okayu": [2019,4,6], "Inugami Korone": [2019,4,13], "Usada Pekora": [2019,7,17], "Shiranui Flare": [2019,8,7], "Shirogane Noel": [2019,8,8], "Houshou Marine": [2019,8,11], "Tsunomaki Watame": [2019,12,29], "Tokoyami Towa": [2020,1,3], "Himemori Luna": [2020,1,4], "Yukihana Lamy": [2020,8,12], "Momosuzu Nene": [2020,8,13], "Shishiro Botan": [2020,8,14], "Omaru Polka": [2020,8,16], "La+ Darknesss": [2021,11,26], "Takane Lui": [2021,11,27], "Hakui Koyori": [2021,11,28], "Kazama Iroha": [2021,11,30], "Otonose Kanade": [2023,9,9], "Ichijou Ririka": [2023,9,9], "Juufuutei Raden": [2023,9,10], "Todoroki Hajime": [2023,9,10], "Isaki Riona": [2024,11,9], "Koganei Niko": [2024,11,9], "Mizumiya Su": [2024,11,9], "Rindo Chihaya": [2024,11,9], "Kikirara Vivi": [2024,11,9], "Ayunda Risu": [2020,4,10], "Moona Hoshinova": [2020,4,11], "Airani Iofifteen": [2020,4,12], "Kureiji Ollie": [2020,12,4], "Anya Melfissa": [2020,12,5], "Pavolia Reine": [2020,12,6], "Vestia Zeta": [2022,3,25], "Kaela Kovalskia": [2022,3,26], "Kobo Kanaeru": [2022,3,27], "Mori Calliope": [2020,9,12], "Takanashi Kiara": [2020,9,12], "Ninomae Ina'nis": [2020,9,13], "IRyS": [2021,7,11], "Ouro Kronii": [2021,8,23], "Hakos Baelz": [2021,8,23], "Shiori Novella": [2023,7,30], "Koseki Bijou": [2023,7,30], "Nerissa Ravencroft": [2023,7,31], "Fuwawa Abyssgard": [2023,7,31], "Mococo Abyssgard": [2023,7,31], "Elizabeth Rose Bloodflame": [2024,6,21], "Gigi Murin": [2024,6,21], "Cecilia Immergreen": [2024,6,22], "Raora Panthera": [2024,6,22], "Achichi Mela": [2026,9,24], "Sorashina Sopia": [2026,9,24], "Suzuna Tsuzuri": [2026,9,25], "Hyakuto Kyoko": [2026,9,25]};

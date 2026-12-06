@@ -1,11 +1,11 @@
 // HoloSim game state. Pure (no browser APIs) so it's tested in node.
-import { GENDERS, LOVER, MILESTONES, PAY, PLACES, REQUESTS, ROLES, SCHEDULE, SEASON_DAYS, SHOP, TALENTS, TENDENCIES, TIERS } from "./data.js";
+import { ACHIEVEMENTS, BIRTHDAYS, DEBUTS, DIFFICULTIES, ENDINGS, GENDERS, HAPPENING_CHANCE, HAPPENINGS, LOVER, MILESTONES, PAY, PLACES, REQUESTS, ROLES, SCHEDULE,
+  SHOP, TALENTS, TENDENCIES, TIERS } from "./data.js";
 
 export const SLOTS = ["Morning", "Afternoon", "Evening", "Late Night"];
 export const WEEK = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const MAX_SWING = 15; // per stat per turn, so one reply can't jump a relationship from 10 to 90
 const REST_SWING = 30; // energy a single turn of rest can give back
-const DRAIN = 20; // minutes of activity per point of energy
 const TIRED = 20; // energy below this: you're exhausted and gains with talents are halved
 const STRESSED = 70; // stress at or above this: synergy gains halved and less pay
 const EVENING = 18 * 60; // the earliest the story may end the day by sending you to bed
@@ -19,6 +19,9 @@ const swing = (v) => Math.max(-MAX_SWING, Math.min(MAX_SWING, num(v)));
 const pick = (list, rng) => list[Math.floor(rng() * list.length)];
 const PLACE_NAMES = Object.keys(PLACES);
 const HANGOUTS = PLACE_NAMES.filter((p) => PLACES[p].length); // talents don't wander into the player's apartment
+const OUTDOORS = ["Akihabara", "Shibuya", "Kanda Shrine", "Odaiba Beach"]; // empty on a rainy day
+const ROMANCE_ENDING = 95; // a lover's affection for the "Inseparable" ending
+const BURNOUTS = 3; // burnouts for the "Running on empty" ending
 
 // The clock runs in minutes since midnight. Each action takes as long as the story says it does; the time
 // block (Morning…Late Night) follows from the hour, and the day ends at midnight or when the player sleeps.
@@ -37,20 +40,42 @@ const APARTMENT = /apartment|\b(my|your|the player'?s) (place|home|room)\b/i;
 export function placeOf(text, fallback = String(text), player = false) {
   const t = String(text).toLowerCase();
   if (APARTMENT.test(t) || (player && /\bhome\b/.test(t) && !/stream|offline/.test(t))) return "Your Apartment";
+  const alias = [[/shrine/, "Kanda Shrine"], [/beach|seaside|odaiba/, "Odaiba Beach"], [/convention|expo|big sight/, "Convention Hall"]].find(([re]) => re.test(t));
+  if (alias && !PLACE_NAMES.some((p) => p.toLowerCase() === t)) return alias[1];
   return PLACE_NAMES.find((p) => p.toLowerCase() === t) || PLACE_NAMES.find((p) => t.includes(p.toLowerCase().replace(/ \(.*\)/, ""))) || fallback;
 }
+
+export const difficultyOf = (s) => DIFFICULTIES.find((d) => d.id === s.difficulty) || DIFFICULTIES[1];
+export const seasonDays = (s) => difficultyOf(s).days;
+
+// The calendar: Day 1 is a Monday in 2027 (the game's weeks start on Monday), picked per game.
+const DAY_MS = 864e5;
+const FIRST_MONDAY = Date.UTC(2027, 0, 4);
+const DEFAULT_START = Date.UTC(2027, 3, 5); // for saves from before the calendar
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+export const dateOf = (s, day = s.day) => new Date((s.start ?? DEFAULT_START) + (day - 1) * DAY_MS);
+export const dateText = (s, day = s.day) => { const d = dateOf(s, day); return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`; };
+const sameDay = (d, [m, day]) => {
+  const leap = new Date(Date.UTC(d.getUTCFullYear(), 1, 29)).getUTCMonth() === 1;
+  return d.getUTCMonth() + 1 === m && (d.getUTCDate() === day || (!leap && m === 2 && day === 29 && d.getUTCDate() === 28)); // Feb 29 birthdays on Feb 28
+};
+// Whose birthday it is, and whose debut anniversary (with how many years), on a day of this game.
+export const birthdaysOn = (s, day = s.day) => Object.keys(BIRTHDAYS).filter((n) => sameDay(dateOf(s, day), BIRTHDAYS[n]));
+export const anniversariesOn = (s, day = s.day) => Object.entries(DEBUTS)
+  .filter(([, [y, m, d]]) => sameDay(dateOf(s, day), [m, d]) && dateOf(s, day).getUTCFullYear() > y)
+  .map(([name, [y]]) => ({ name, years: dateOf(s, day).getUTCFullYear() - y }));
 
 // How close you are with a talent: lovers once she said yes, otherwise by affection.
 export const tierOf = (r) => (r?.lover ? LOVER : TIERS.findLast((t) => (r?.affection ?? 0) >= t.at));
 export const tendencyOf = (r) => TENDENCIES.find((t) => t.id === r?.tendency) || null;
 
 // Somewhere to be at this time of day: late at night nearly everyone is home.
-function roam(slot, rng) {
-  const place = slot === 3 && rng() < 0.85 ? pick(["Home (streaming)", "Home (offline)"], rng) : pick(HANGOUTS, rng);
+function roam(slot, rng, indoors = false) {
+  const place = slot === 3 && rng() < 0.85 ? pick(["Home (streaming)", "Home (offline)"], rng) : pick(indoors ? HANGOUTS.filter((p) => !OUTDOORS.includes(p)) : HANGOUTS, rng);
   return { place, doing: pick(PLACES[place], rng) };
 }
 
-export const seedWhere = (slot = 0, rng = Math.random) => Object.fromEntries(TALENTS.map((t) => [t.name, roam(slot, rng)]));
+export const seedWhere = (slot = 0, rng = Math.random, indoors = false) => Object.fromEntries(TALENTS.map((t) => [t.name, roam(slot, rng, indoors)]));
 
 // Talents spend time together: a few pairs and small groups each time block, built around friends named in
 // a talent's sourced ties (or whoever shares her place). Mutates `where` (members join the leader) and returns
@@ -83,7 +108,8 @@ export function formGroups(where, rng, playerAt = null, keep = [], fixed = new S
 const snapshot = (s) => ({ stats: { ...s.stats }, rel: Object.fromEntries(Object.entries(s.rel || {}).map(([n, r]) => [n, { affection: r.affection, synergy: r.synergy }])) });
 
 // Fields added after v2; filled in for old saves.
-const EXTRA = () => ({ inventory: [], owned: [], memory: {}, met: [], unlocks: [], recap: null, ending: null, event: null, groups: [], requests: [], today: freshDay() });
+const EXTRA = () => ({ inventory: [], owned: [], memory: {}, met: [], unlocks: [], recap: null, ending: null, event: null, groups: [], requests: [], today: freshDay(),
+  difficulty: "normal", start: DEFAULT_START, happening: null, endings: [], achievements: [], dates: [], burnouts: 0, eventsTotal: 0, ngPlus: 0 });
 const freshDay = () => ({ synergy: 0, requests: 0, events: [], closer: [] }); // the day's work, paid at its end
 
 // A few small jobs talents need a hand with today.
@@ -93,13 +119,35 @@ function postRequests(rng) {
   return out;
 }
 
+// A new morning: maybe something different about today, then everyone sets out and talents post their requests.
+// The first day of a game is a plain one.
+function startDay(s, rng, first = false) {
+  const h = !first && rng() < HAPPENING_CHANCE ? pick(HAPPENINGS, rng) : null;
+  s.happening = h && { id: h.id, title: h.title, note: h.note, indoors: !!h.indoors, place: h.place || null };
+  s.where = seedWhere(0, rng, !!h?.indoors);
+  if (h?.place) for (const n of Object.keys(s.where)) if (rng() < 0.12) s.where[n] = { place: h.place, doing: pick(PLACES[h.place], rng) };
+  s.requests = postRequests(rng);
+  if (h?.collab) {
+    const n = pick(TALENTS, rng).name;
+    s.requests = [...s.requests.filter((q) => q.name !== n), { name: n, text: "asked you to join her collab stream today", done: false, worth: 2 }];
+  }
+  for (const [k, v] of Object.entries(h?.stats || {})) s.stats[k] = k === "funds" ? s.stats.funds + v : clamp(s.stats[k] + v);
+}
+
+const award = (s, id) => {
+  if (s.achievements.includes(id)) return;
+  s.achievements = [...s.achievements, id];
+  s.unlocks.push(`Achievement: ${ACHIEVEMENTS.find((a) => a.id === id).label}`);
+};
+
 // Pay for the day just ended.
 export function payFor(s) {
   const t = s.today || freshDay();
   const base = PAY.base[s.player.role] ?? PAY.base.rookie;
   const work = t.synergy * PAY.synergy + t.requests * PAY.request + t.events.length * PAY.event;
   const stressed = s.stats.stress >= STRESSED;
-  return { base, work, stressed, total: Math.round((base + work) * (stressed ? PAY.stressed : 1)) };
+  const rate = difficultyOf(s).pay * (stressed ? PAY.stressed : 1);
+  return { base, work, stressed, rate, total: Math.round((base + work) * rate) };
 }
 
 // Her way of loving you, picked when you get together. Other close bonds make jealousy likelier.
@@ -110,7 +158,7 @@ function pickTendency(s, name, rng) {
   return TENDENCIES.find((_, i) => (roll -= weights[i]) < 0)?.id || TENDENCIES[0].id;
 }
 
-export function newGame({ name, role, gender }, rng = Math.random) {
+export function newGame({ name, role, gender, difficulty = "normal" }, rng = Math.random) {
   const r = ROLES.find((x) => x.id === role) || ROLES[0];
   const s = {
     v: 3,
@@ -119,16 +167,31 @@ export function newGame({ name, role, gender }, rng = Math.random) {
     slot: 0,
     minutes: SLOT_START[0],
     location: START,
-    where: seedWhere(0, rng),
     stats: { ...r.stats },
     rel: {},
     ticker: [],
     options: [],
     log: [],
     ...EXTRA(),
+    difficulty: DIFFICULTIES.some((d) => d.id === difficulty) ? difficulty : "normal",
+    start: FIRST_MONDAY + Math.floor(rng() * 52) * 7 * DAY_MS,
   };
+  startDay(s, rng, true);
   s.groups = formGroups(s.where, rng);
-  s.requests = postRequests(rng);
+  return { ...s, dayStart: snapshot(s) };
+}
+
+// A fresh season with the same player and difficulty, keeping one bond (and her memories) and your achievements.
+export function newGamePlus(prev, keep, rng = Math.random) {
+  const s = newGame({ ...prev.player, difficulty: prev.difficulty }, rng);
+  if (prev.rel[keep]) {
+    s.rel = { [keep]: { ...prev.rel[keep], status: "Together again" } };
+    s.memory = { [keep]: prev.memory?.[keep] || [] };
+    s.dates = (prev.dates || []).filter((d) => d.name === keep);
+  }
+  s.achievements = [...(prev.achievements || [])];
+  s.ngPlus = (prev.ngPlus || 0) + 1;
+  award(s, "ngplus");
   return { ...s, dayStart: snapshot(s) };
 }
 
@@ -136,6 +199,8 @@ export function newGame({ name, role, gender }, rng = Math.random) {
 export function migrate(s) {
   if (!s) return s;
   const out = { ...EXTRA(), ...s, where: s.where || seedWhere(s.slot), minutes: s.minutes ?? SLOT_START[s.slot || 0] };
+  // Saves from before several endings had one { won } ending.
+  if (s.ending && !s.ending.id) { out.endings = [s.ending.won ? "goal" : "season"]; out.ending = { ...s.ending, id: out.endings[0] }; }
   return { ...out, v: 3, dayStart: out.dayStart || snapshot(out) };
 }
 
@@ -174,7 +239,7 @@ export function removeItem(s, itemName) {
 export function applyResult(state, r, action, rng = Math.random) {
   const s = { ...migrate(state), log: [...state.log] };
   s.stats = { ...s.stats }; s.rel = { ...s.rel }; s.where = { ...s.where }; s.memory = { ...s.memory };
-  s.met = [...s.met]; s.unlocks = [...s.unlocks];
+  s.met = [...s.met]; s.unlocks = [...s.unlocks]; s.dates = [...s.dates];
   s.today = { ...freshDay(), ...s.today }; s.today.events = [...s.today.events]; s.today.closer = [...s.today.closer];
   s.requests = s.requests.map((q) => ({ ...q }));
   r = r && typeof r === "object" && !Array.isArray(r) ? r : { narration: String(r ?? "") };
@@ -193,13 +258,14 @@ export function applyResult(state, r, action, rng = Math.random) {
   // Exhausted, you make less of an impression; stressed, your work suffers.
   const tired = s.stats.energy < TIRED, stressed = s.stats.stress >= STRESSED;
   const gain = (v, halve) => { const g = swing(v); return g > 0 && halve ? Math.ceil(g / 2) : g; };
+  const birthdays = birthdaysOn(state);
   for (const x of list(r.relationships)) {
     const name = nameOf(x?.name);
     if (!name) continue; // only real talents
     const cur = s.rel[name] || { affection: 10, synergy: 10, status: "Just met", unlocked: [] };
     const next = {
       ...cur,
-      affection: clamp(cur.affection + gain(x.affection, tired)),
+      affection: clamp(cur.affection + gain(x.affection, tired) * (birthdays.includes(name) && num(x.affection) > 0 ? 1.5 : 1)), // birthdays mean more
       synergy: clamp(cur.synergy + gain(x.synergy, tired || stressed)),
       status: String(x.status || cur.status).slice(0, 80),
       unlocked: [...(cur.unlocked || [])],
@@ -211,6 +277,14 @@ export function applyResult(state, r, action, rng = Math.random) {
     if (next.affection > cur.affection && !s.today.closer.includes(name)) s.today.closer.push(name);
     s.rel[name] = breakUp(next, name, s.unlocks);
     if (!s.met.includes(name)) s.met.push(name);
+    if (birthdays.includes(name)) award(s, "birthday");
+  }
+
+  // A date: kept for the gallery (once per talent a day), only with someone open to dating you.
+  const dateWith = nameOf(r.date_with);
+  if (dateWith && action && (unlocked(s, dateWith, "date") || s.rel[dateWith]?.lover) && !s.dates.some((x) => x.day === state.day && x.name === dateWith)) {
+    const note = list(r.memory).find((m) => nameOf(m?.name) === dateWith)?.note || String(r.narration || "").split(/(?<=[.!?])\s/)[0];
+    s.dates.push({ day: state.day, date: dateText(state), name: dateWith, place: s.location, note: String(note).slice(0, 200) });
   }
 
   // She said yes: you're together. Only someone you're already very close to can.
@@ -225,7 +299,7 @@ export function applyResult(state, r, action, rng = Math.random) {
   // Requests you helped with today.
   for (const v of list(r.requests_done)) {
     const q = s.requests.find((x) => !x.done && x.name === nameOf(v));
-    if (q) { q.done = true; s.today.requests += 1; }
+    if (q) { q.done = true; s.today.requests += q.worth || 1; }
   }
 
   // Short notes on what happened with each talent, so later turns remember it past the recent log.
@@ -251,7 +325,7 @@ export function applyResult(state, r, action, rng = Math.random) {
     moved.add(name);
   }
   // An agency event you showed up to counts as work.
-  if (action && s.event && s.location === s.event.place && !s.today.events.includes(s.event.title)) s.today.events.push(s.event.title);
+  if (action && s.event && s.location === s.event.place && !s.today.events.includes(s.event.title)) { s.today.events.push(s.event.title); s.eventsTotal += 1; }
 
   if (Array.isArray(r.world_ticker)) s.ticker = r.world_ticker.map(String).slice(0, 3);
   s.options = list(r.options)
@@ -263,7 +337,7 @@ export function applyResult(state, r, action, rng = Math.random) {
   const end = s.minutes + spent;
   if (action) {
     // Being up and about wears you down; staying up late or running on empty piles on stress.
-    s.stats.energy = clamp(s.stats.energy - spent / DRAIN);
+    s.stats.energy = clamp(s.stats.energy - spent / difficultyOf(s).drain);
     const late = Math.max(0, Math.min(end, MIDNIGHT) - Math.max(s.minutes, 22 * 60));
     s.stats.stress = clamp(s.stats.stress + late / 30 + (s.stats.energy < TIRED ? 3 : 0));
   }
@@ -273,6 +347,8 @@ export function applyResult(state, r, action, rng = Math.random) {
   const dayOver = action && (end >= MIDNIGHT || (r.day_ends === true && end >= EVENING) || passedOut || burnout);
   const newBlock = action && (dayOver || slotOf(end) !== s.slot);
   if (action) s.minutes = Math.min(end, MIDNIGHT);
+  if (action && end >= MIDNIGHT) award(s, "allnighter");
+  if (burnout) s.burnouts += 1;
   if (dayOver) {
     // Payday, then lovers react to how you treated them, then the player goes home and sleeps.
     const pay = payFor(s);
@@ -298,17 +374,16 @@ export function applyResult(state, r, action, rng = Math.random) {
     s.day += 1;
     s.minutes = SLOT_START[0];
     s.location = "Your Apartment";
-    s.where = seedWhere(0, rng);
+    startDay(s, rng);
     moved.clear();
     s.groups = [];
-    s.requests = postRequests(rng);
     s.today = freshDay();
     s.dayStart = snapshot(s); s.met = []; s.unlocks = [];
   }
   if (newBlock) {
     s.slot = slotOf(s.minutes);
     for (const n of Object.keys(s.where)) {
-      if (!dayOver && !moved.has(n) && s.where[n].place !== s.location && rng() < DRIFT) s.where[n] = roam(s.slot, rng);
+      if (!dayOver && !moved.has(n) && s.where[n].place !== s.location && rng() < DRIFT) s.where[n] = roam(s.slot, rng, !!s.happening?.indoors);
     }
     s.groups = formGroups(s.where, rng, s.location, s.groups, moved);
     // A scheduled agency event pulls its crew in from anyone who isn't in the player's scene.
@@ -326,11 +401,27 @@ export function applyResult(state, r, action, rng = Math.random) {
   // The story may have moved people since: a group keeps only members still at its place.
   s.groups = s.groups.map((g) => ({ ...g, names: g.names.filter((n) => s.where[n]?.place === g.place) })).filter((g) => g.names.length > 1);
 
-  if (!s.ending) {
-    if (goalProgress(s).done) s.ending = { won: true, day: s.day };
-    else if (s.day > SEASON_DAYS) s.ending = { won: false, day: s.day };
-  }
+  checkAchievements(s);
+  // Endings: each one once per save, one at a time. Reaching one never stops the game.
+  const lover = Object.entries(s.rel).find(([, x]) => x.lover && x.affection >= ROMANCE_ENDING)?.[0];
+  const reached = {
+    goal: goalProgress(s).done,
+    season: s.day > seasonDays(s) && !s.endings.includes("goal"),
+    romance: !!lover,
+    star: s.stats.reputation >= 100,
+    burnout: s.burnouts >= BURNOUTS,
+  };
+  const next = ENDINGS.find((e) => reached[e.id] && !s.endings.includes(e.id));
+  if (next) { s.endings = [...s.endings, next.id]; s.ending = { id: next.id, day: s.day, name: next.id === "romance" ? lover : null, seen: false }; }
   return s;
+}
+
+function checkAchievements(s) {
+  const bonds = Object.values(s.rel);
+  const friends = bonds.filter((x) => x.affection >= 30).length;
+  const done = { friend: friends >= 1, five: friends >= 5, lover: bonds.some((x) => x.lover), date: s.dates.length >= 1, dates5: s.dates.length >= 5,
+    requests: s.requests.length > 0 && s.requests.every((q) => q.done), events: s.eventsTotal >= 5, rep50: s.stats.reputation >= 50, rich: s.stats.funds >= 500000 };
+  for (const [id, ok] of Object.entries(done)) if (ok) award(s, id);
 }
 
 // Below the breakup line, lovers go back to being close friends.

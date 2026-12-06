@@ -394,3 +394,38 @@ export const MILESTONES = [
   { id: "date", at: 60, label: "Open to a date", note: "You can ask her out." },
   { id: "close", at: 80, label: "Close", note: "You can invite her to your apartment or a private collab." },
 ];
+
+// How close you are, by affection. "Lovers" is not a number: it needs an accepted confession (from "Special someone").
+export const TIERS = [
+  { id: "acquaintance", at: 0, label: "Acquaintance" },
+  { id: "friend", at: 30, label: "Friend" },
+  { id: "close", at: 60, label: "Close friend" },
+  { id: "special", at: 80, label: "Special someone" },
+];
+export const LOVER = { id: "lover", label: "Lovers", at: 80, breakup: 50 }; // a confession can be accepted from `at`; below `breakup` it ends
+
+// How a lover behaves toward YOU once you're together. Her personality (her sourced profile) never changes; this is
+// only her way of loving you. `neglect`: affection she loses at day's end if you didn't spend time with her that day;
+// `jealous`: extra she loses on a day you grew closer to someone else.
+export const TENDENCIES = [
+  { id: "devoted", label: "Devoted", note: "steady and trusting; misses you but never doubts you", neglect: 0, jealous: 0 },
+  { id: "clingy", label: "Clingy", note: "wants to see or hear from you every day and says so", neglect: 5, jealous: 1 },
+  { id: "jealous", label: "Easily jealous", note: "notices when you spend time with other girls and sulks about it", neglect: 2, jealous: 4 },
+  { id: "yandere", label: "Yandere", note: "intensely devoted and possessive; sweet to you, unsettlingly cold about rivals", neglect: 3, jealous: 6 },
+  { id: "tsundere", label: "Tsundere (toward you)", note: "acts annoyed and denies caring, then lets it slip", neglect: 2, jealous: 2 },
+  { id: "shy", label: "Shy sweetheart", note: "gets flustered by affection and shows love in small gestures", neglect: 1, jealous: 1 },
+  { id: "teasing", label: "Teasing", note: "loves to fluster and tease you, and gets flustered when you tease back", neglect: 2, jealous: 1 },
+  { id: "protective", label: "Protective", note: "worries about your health and stress and scolds you for overworking", neglect: 2, jealous: 1 },
+];
+
+// Paid at the end of each day: the role's base, plus pay for the work you did (synergy you built, requests and
+// agency events you helped with). High stress makes you sloppier: less pay.
+export const PAY = { base: { manager: 6000, rookie: 4000, indie: 2000 }, synergy: 400, request: 3000, event: 5000, stressed: 0.75 };
+
+// Small jobs talents post in the morning: generic work any of them could need help with (nothing about who they are).
+export const REQUESTS = [
+  "needs help designing a stream thumbnail", "is looking for someone to test a new game with her before stream",
+  "wants feedback on a cover song she's recording", "needs a hand carrying merch boxes", "is behind on clipping her last stream",
+  "wants company for lunch to talk through stream ideas", "needs someone to check her collab schedule", "wants a practice partner for a dance routine",
+  "needs help setting up new streaming equipment", "is looking for a karaoke partner to warm up her voice",
+];

@@ -2,7 +2,7 @@
 import { callAI, extractJsonPayload } from "./ai.js";
 import { outfitOf } from "./art.js";
 import { GENDERS, LOCATIONS, MILESTONES, ROLES, TALENTS } from "./data.js";
-import { SLOTS, applyResult, castIn, clockText, goalProgress, hereWith, minutesLeft, timeText } from "./state.js";
+import { SLOTS, applyResult, castIn, clockText, goalProgress, hereWith, minutesLeft, tendencyOf, tierOf, timeText } from "./state.js";
 
 const profile = (t, notes, wearing) => `- ${t.name} (hololive ${t.branch} ${t.unit}), wearing ${wearing} (one of her official outfits)\n  Personality: ${t.personality}\n  Speech: ${t.speech}\n  Ties: ${t.ties}`
   + (notes?.length ? `\n  Her history with the player: ${notes.join(" / ")}` : "");
@@ -18,7 +18,10 @@ export function buildSystemPrompt(state, action) {
   const groups = (state.groups || []).map((g) => `- ${g.names.join(" & ")} at ${g.place}: ${g.doing}, together`);
   const elsewhere = TALENTS.filter((t) => !focus.has(t.name)).map((t) => `- ${t.name}: ${state.where[t.name].place}, ${state.where[t.name].doing}`);
   const here = hereWith(state);
-  const rels = Object.entries(state.rel).map(([n, r]) => `- ${n}: affection ${r.affection}/100, synergy ${r.synergy}/100, status: ${r.status}, milestones: ${milestoneText(r)}`);
+  const rels = Object.entries(state.rel).map(([n, r]) => `- ${n}: ${tierOf(r).label.toLowerCase()}, affection ${r.affection}/100, synergy ${r.synergy}/100, status: ${r.status}, milestones: ${milestoneText(r)}`
+    + (r.lover ? `
+  LOVERS with the player. As a partner she is ${tendencyOf(r)?.label.toLowerCase()}: ${tendencyOf(r)?.note}. This is only how she behaves toward the player; her personality, speech and everything else stay exactly her profile.` : ""));
+  const requests = (state.requests || []).map((q) => `- ${q.name} ${q.text}${q.done ? " (done)" : ""}`);
   const ev = state.event;
   const goal = goalProgress(state).parts.map((p) => `${p.label} ${p.value}/${p.target}`).join(", ");
   const st = state.stats;
@@ -35,7 +38,7 @@ ${Object.entries(LOCATIONS).map(([n, l]) => `- ${n} [${l.area}]: ${l.blurb}`).jo
 "Home (streaming)" and "Home (offline)" are talents' own homes: the player can only reach someone there by message or call. Talents come to "Your Apartment" only when the player invites them and they accept.
 
 NOW: ${clockText(state)}. The player is at ${state.location}${LOCATIONS[state.location] ? ` — ${LOCATIONS[state.location].blurb}` : ""} Let the place shape the scene: its sights, sounds, what people do there and what's possible.${newDay ? "\nA NEW DAY: the player just woke up at home after yesterday ended. Open the day fresh, in the morning." : ""}
-TIME: it is ${timeText(state.minutes)} (${SLOTS[state.slot]}); the day ends at midnight, ${minutesLeft(state)} minutes from now. Time passes only as long as the player's action really takes: a greeting or quick chat 5-20 minutes, a meal or long talk 30-90, a date, stream or rehearsal 2-4 hours; several actions in one turn add up. Report it in "minutes" and never skip ahead on your own. Everyone notices the time: talents greet by the time of day, think of lunch and dinner, mention their own plans and streams, and get sleepy late at night. If the action runs to midnight, or the player goes home to sleep, wrap the day up in the narration (goodbyes, the player heads home and turns in) and set "day_ends": true.
+TIME: it is ${timeText(state.minutes)} (${SLOTS[state.slot]}); the day ends at midnight, ${minutesLeft(state)} minutes from now. Time passes only as long as the player's action really takes: a greeting or quick chat 5-20 minutes, a meal or long talk 30-90, a date, stream or rehearsal 2-4 hours; several actions in one turn add up. Report it in "minutes" and never skip ahead on your own. Everyone notices the time: talents greet by the time of day, think of lunch and dinner, mention their own plans and streams, and get sleepy late at night. If the action runs to midnight, or the player goes home to sleep in the evening (after 6 PM), wrap the day up in the narration (goodbyes, the player heads home and turns in) and set "day_ends": true. Never end the day earlier: a morning or afternoon action is just that action.
 HERE WITH THE PLAYER: ${here.join(", ") || "no talents right now"}.
 ${ev ? `AGENCY EVENT NOW: "${ev.title}" at ${ev.place}, with ${ev.crew.join(", ")}. It is part of their work today.` : "No agency event right now."}
 
@@ -52,8 +55,11 @@ TONE: romance stays sweet and PG-13 — flirting, dates, confessions, no explici
 
 PLAYER'S GOAL this season: ${goal}.
 PLAYER'S BAG (gifts they can give): ${state.inventory?.join(", ") || "empty"}. A gift is given only when the player says so, and only an item in the bag; she reacts strictly in character (her profile decides whether she likes it).
-PLAYER STATS: Energy ${st.energy}/100, Stress ${st.stress}/100, Reputation ${st.reputation}/100, Funds ¥${st.funds.toLocaleString()}. Low energy or high stress should show in the story.
-MILESTONES (decided by the game, not you): a talent messages or calls the player only after "traded contacts", accepts a date only after "open to a date", and accepts an invitation to the player's apartment or a private collab only after "close". Without the milestone she declines kindly, in character.
+PLAYER STATS: Energy ${st.energy}/100, Stress ${st.stress}/100, Reputation ${st.reputation}/100, Funds ¥${st.funds.toLocaleString()}.${st.energy < 20 ? " The player is EXHAUSTED: yawning, slow, forgetful; talents notice and some worry." : ""}${st.stress >= 70 ? " The player is STRESSED: short-tempered and distracted; let it show and let talents react." : ""} The game already wears energy down as time passes and restores it with sleep, and pays the player at day's end: in \"stats\" give only extra changes (rest, a meal or fun +energy/-stress; hard work, conflict or bad news +stress) and funds only for money spent or earned in the story.
+TODAY'S REQUESTS (small jobs talents need a hand with; helping is paid work):
+${requests.join("\n") || "- none"}
+When the player actually finishes helping with one, list her name in "requests_done".
+MILESTONES (decided by the game, not you): a talent messages or calls the player only after "traded contacts", accepts a date only after "open to a date", and accepts an invitation to the player's apartment or a private collab only after "close". Without the milestone she declines kindly, in character. When someone goes along with the player (accepts an invitation home, walks with them somewhere), list her in "with_player" and the game brings her along. A talent at "special someone" may accept a confession: list her in "lovers" the turn she says yes (the game ignores it for anyone less close).
 RELATIONSHIPS SO FAR:
 ${rels.join("\n") || "- none yet"}
 
@@ -67,18 +73,22 @@ Reply with ONLY a JSON object, no other text:
   "memory": [{ "name": "exact talent name", "note": "one short factual line on what happened between her and the player this turn" }],
   "world_ticker": ["1-2 short lines on what talents elsewhere are up to right now"],
   "options": [{ "type": "Flirt / Tease", "text": "action or line" }, { "type": "Professional / Supportive", "text": "..." }, { "type": "Wildcard / Chaotic", "text": "..." }],
+  "with_player": [],
+  "requests_done": [],
+  "lovers": [],
   "minutes": 15,
   "day_ends": false
 }
 stats, affection and synergy are CHANGES this turn (e.g. -5, 3; at most ±15), not totals; funds is a yen change. List only talents the player interacted with in "relationships" and "memory" (memory notes record events and promises, never new personality traits). In "world_updates" list anyone whose place or activity changed in the story (someone who joins the player must be moved to the player's place; someone who leaves, moved away). The game moves the rest on its own. Affection and synergy are not linear: a careless remark can cost more than a gift earns. Give 3 options, at least one about seeking out someone elsewhere.`;
 }
 
-export async function runTurn(state, action, { signal } = {}) {
+export async function runTurn(state, action, { signal, sleep } = {}) {
   const history = state.log.slice(-12).map((e) => ({ role: e.role === "gm" ? "model" : "user", parts: [{ text: e.text }] }));
   history.push({ role: "user", parts: [{ text: action || "Begin the game: Day 1, Monday Morning in the hololive HQ lobby. Introduce my starting situation and the first encounter with whoever is here." }] });
   const raw = await callAI(buildSystemPrompt(state, action), history, { maxTokens: 3000, signal });
   const text = typeof raw === "string" ? raw : raw?.rawText || "";
   const parsed = extractJsonPayload(text);
   // A reply that ignored the JSON format still counts as narration rather than losing the turn.
-  return applyResult(state, parsed && typeof parsed === "object" ? parsed : { narration: text }, action);
+  const r = parsed && typeof parsed === "object" ? parsed : { narration: text };
+  return applyResult(state, sleep ? { ...r, day_ends: true } : r, action); // "Call it a day" always ends it
 }

@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import "./holosim.css";
 import { DISTRICTS, GENDERS, LOCATIONS, MILESTONES, ROLES, SCHEDULE, SEASON_DAYS, SHOP, TALENTS } from "./data.js";
-import { SLOTS, WEEK, buy, castIn, clockText, goalProgress, migrate, newGame, removeItem, timeText, unlocked } from "./state.js";
+import { SLOTS, WEEK, buy, castIn, clockText, goalProgress, migrate, newGame, payFor, removeItem, tendencyOf, tierOf, timeText, unlocked } from "./state.js";
+import { MOOD_LABEL, moodOf, playMusic } from "./music.js";
 import { outfitOf, portraitOf } from "./art.js";
 import { runTurn } from "./engine.js";
 import { Icon } from "./icons.jsx";
@@ -20,6 +21,9 @@ const readSave = (n) => { try { return migrate(JSON.parse(localStorage.getItem(s
 const talent = (name) => TALENTS.find((t) => t.name === name);
 const listOf = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 const UNDO_LIMIT = 30;
+const MUSIC_KEY = "holosim_music";
+const EVENING = 18 * 60; // from here "Call it a day" is offered
+const SORTS = { affection: "Affection", synergy: "Synergy", closeness: "Closeness", name: "Name", recent: "Recent" };
 const SLOT_ICON = ["sunrise", "sun", "sunset", "moon"];
 const loc = (place) => LOCATIONS[place] || { area: "", icon: "pin", short: place, bg: ["#e3f6ff", "#b9e6ff"], blurb: "", actions: [] };
 const who = (state, place) => TALENTS.filter((t) => state.where[t.name]?.place === place).map((t) => t.name);
@@ -106,8 +110,8 @@ function NewGame({ onStart, onBack }) {
   );
 }
 
-const Gauge = ({ icon, label, value, max = 100, warn }) => (
-  <div className={`hs-gauge ${warn ? "warn" : ""}`} title={`${label}: ${value}/${max}`}>
+const Gauge = ({ icon, label, value, max = 100, warn, hint = "" }) => (
+  <div className={`hs-gauge ${warn ? "warn" : ""}`} title={`${label}: ${value}/${max}${hint && `. ${hint}`}`}>
     <Icon name={icon} size={16} />
     <span className="hs-gauge-label">{label}</span>
     <meter min={0} max={max} value={value} aria-label={label} />
@@ -152,7 +156,8 @@ function Profile({ state, name, busy, act, onClose }) {
           {r ? <>
             <Gauge icon="heart" label="Affection" value={r.affection} />
             <Gauge icon="link" label="Synergy" value={r.synergy} />
-            <p className="hs-muted">{r.status}</p>
+            <p><span className={`hs-tier hs-tier-${tierOf(r).id}`}>{tierOf(r).label}</span> <span className="hs-muted">{r.status}</span></p>
+            {tendencyOf(r) && <p className="hs-muted"><b>As your partner: {tendencyOf(r).label}.</b> She {tendencyOf(r).note}. (Only how she treats you; she's still herself.)</p>}
           </> : <p className="hs-muted">You haven't met yet.</p>}
           <ul className="hs-milestones">
             {MILESTONES.map((m) => (
@@ -170,6 +175,7 @@ function Profile({ state, name, busy, act, onClose }) {
         {has("date") && (here || has("contact")) && <button disabled={busy} onClick={() => go(`I ask ${name} out on a date.`)}><Icon name="heart" size={16} /> Ask her out</button>}
         {has("close") && <button disabled={busy} onClick={() => go(`I invite ${name} over to my apartment.`)}><Icon name="home" size={16} /> Invite over</button>}
         {has("close") && <button disabled={busy} onClick={() => go(`I invite ${name} to a private collab stream.`)}><Icon name="live" size={16} /> Private collab</button>}
+        {r && !r.lover && r.affection >= 80 && (here || has("contact")) && <button disabled={busy} onClick={() => go(`I confess my feelings to ${name} and ask her to be my girlfriend.`)}><Icon name="heart" size={16} /> Confess</button>}
         {here && gifts.map((g) => (
           <button key={g} disabled={busy} onClick={() => go(`I give ${name} the ${g.toLowerCase()}.`, (s) => removeItem(s, g))}><Icon name="gift" size={16} /> Give {g.toLowerCase()}</button>
         ))}
@@ -205,7 +211,12 @@ function Recap({ recap, onClose }) {
             <span>affection {signed(b.affection)} · synergy {signed(b.synergy)}</span></p>
         ))}
       </>}
+      {recap.pay && <>
+        <h3><Icon name="yen" size={18} /> Pay</h3>
+        <p>Base ¥{recap.pay.base.toLocaleString()} + work ¥{recap.pay.work.toLocaleString()}{recap.pay.stressed && " × 75% (too stressed)"} = <b>¥{recap.pay.total.toLocaleString()}</b></p>
+      </>}
       {recap.unlocks.length > 0 && <><h3>Milestones</h3><ul>{recap.unlocks.map((u) => <li key={u}>{u}</li>)}</ul></>}
+      {recap.notes?.length > 0 && <><h3>Tonight</h3><ul>{recap.notes.map((u) => <li key={u}>{u}</li>)}</ul></>}
       {!recap.met.length && <p className="hs-muted">A quiet day: you didn't spend time with anyone.</p>}
       <button className="hs-primary" onClick={onClose} autoFocus>Start Day {recap.day + 1}</button>
     </Modal>
@@ -241,14 +252,28 @@ const GoalList = ({ state }) => (
   </div>
 );
 
-function WeekTab({ state }) {
+function WeekTab({ state, busy, act }) {
   const today = (state.day - 1) % 7;
   const bag = Object.entries(state.inventory.reduce((m, i) => ({ ...m, [i]: (m[i] || 0) + 1 }), {}));
+  const pay = payFor(state);
   return (
     <>
       <section>
         <h3><Icon name="trophy" size={18} /> Season goal <small className="hs-muted">Day {Math.min(state.day, SEASON_DAYS)} of {SEASON_DAYS}</small></h3>
         <GoalList state={state} />
+      </section>
+      <section>
+        <h3><Icon name="yen" size={18} /> Today's work <small className="hs-muted">pay so far ¥{pay.total.toLocaleString()}{pay.stressed && " (stressed: −25%)"}</small></h3>
+        <p className="hs-muted">Paid at day's end: base pay, plus synergy you build, requests you help with, and agency events you show up to.</p>
+        <ul className="hs-requests">
+          {(state.requests || []).map((q) => (
+            <li key={q.name} className={q.done ? "done" : ""}>
+              <Face name={q.name} size={32} />
+              <span><b>{q.name}</b> {q.text}</span>
+              {q.done ? <em>Done</em> : <button disabled={busy} onClick={() => act(`I find ${q.name} and offer to help: she ${q.text}.`)}>Help</button>}
+            </li>
+          ))}
+        </ul>
       </section>
       {state.event && (
         <section className="hs-event-now">
@@ -392,7 +417,9 @@ function PlaceCard({ state, setState, place, busy, act, onProfile }) {
                 onClick={() => act(l.private ? `I send ${n} a message.` : here ? `I go talk to ${n}.` : `I go to ${place} to find ${n}.`)}
                 title={locked ? `You don't have ${n}'s contact yet (affection 30)` : `${n}: ${state.where[n].doing}`}>
                 <Face name={n} size={44} />
-                <span><b>{n}</b><small>{state.where[n].doing}{groupOf(n) && `, with ${listOf(groupOf(n).names.filter((x) => x !== n))}`}</small></span>
+                <span><b>{n}</b>{state.rel[n] && <span className={`hs-tier hs-tier-${tierOf(state.rel[n]).id}`}>{tierOf(state.rel[n]).label}</span>}
+                  <small>{state.where[n].doing}{groupOf(n) && `, with ${listOf(groupOf(n).names.filter((x) => x !== n))}`}</small>
+                  {state.requests?.some((q) => q.name === n && !q.done) && <small className="hs-needs">Needs a hand today</small>}</span>
                 <em><Icon name={locked ? "lock" : l.private ? "mail" : here ? "chat" : "arrow"} size={16} />{locked ? "No contact" : l.private ? "Message" : here ? "Talk" : "Find"}</em>
               </button>
               <button className="hs-icon-btn hs-person-info" onClick={() => onProfile(n)} aria-label={`About ${n}`} title="Profile"><Icon name="info" /></button>
@@ -439,8 +466,15 @@ function Play({ state, setState, onMenu, onSettings, theme, setTheme }) {
   const [tab, setTab] = useState("map");
   const [selected, setSelected] = useState(state.location);
   const [profile, setProfile] = useState(null);
+  const [view, setView] = useState("story"); // phones show one pane at a time: the story or the side panel
+  const [sortBy, setSortBy] = useState("affection");
+  const [shown, setShown] = useState(12); // log entries shown; older ones fold away
+  const [music, setMusic] = useState(() => JSON.parse(localStorage.getItem(MUSIC_KEY) || '{"on":true,"volume":0.35}'));
   const abort = useRef(null);
   const logEnd = useRef(null);
+  const mood = moodOf(state);
+  useEffect(() => { playMusic(mood, music.on, music.volume); localStorage.setItem(MUSIC_KEY, JSON.stringify(music)); }, [mood, music]);
+  useEffect(() => () => playMusic(null, false), []);
 
   // Every change you can take back goes through here.
   const commit = (prev, next) => { setPast((p) => [...p, prev].slice(-UNDO_LIMIT)); setState(next); };
@@ -453,11 +487,11 @@ function Play({ state, setState, onMenu, onSettings, theme, setTheme }) {
 
   // Sends every queued action at once, as one turn the story plays out in order. On an error they all stay queued.
   const run = async (items, opening = false) => {
-    setBusy(true); setError(null);
+    setBusy(true); setError(null); setView("story");
     abort.current = new AbortController();
     const text = items.length > 1 ? `I do all of these this turn, in order:\n${items.map((it, i) => `${i + 1}. ${it.text}`).join("\n")}` : items[0].text;
     try {
-      const next = await runTurn(state, text, { signal: abort.current.signal });
+      const next = await runTurn(state, text, { signal: abort.current.signal, sleep: items.some((it) => it.sleep) });
       const cur = items.reduce((s, it) => (it.after ? it.after(s) : s), next);
       if (opening) setState(cur); else { commit(state, cur); setQueue([]); }
       setSelected(cur.location);
@@ -482,8 +516,15 @@ function Play({ state, setState, onMenu, onSettings, theme, setTheme }) {
   });
 
   const st = state.stats;
+  const sendAll = (items) => { setQueue(items); run(items); };
+  const rank = { acquaintance: 0, friend: 1, close: 2, special: 3, lover: 4 };
+  const bonds = Object.entries(state.rel).sort(([a, x], [b, y]) => sortBy === "name" ? a.localeCompare(b)
+    : sortBy === "recent" ? (state.met.indexOf(b) - state.met.indexOf(a)) || a.localeCompare(b)
+    : sortBy === "closeness" ? rank[tierOf(y).id] - rank[tierOf(x).id] || y.affection - x.affection
+    : y[sortBy] - x[sortBy]);
+  const firstShown = Math.max(0, state.log.length - shown);
   return (
-    <div className="hs-play">
+    <div className="hs-play" data-view={view}>
       <header className="hs-topbar">
         <img src={`${import.meta.env.BASE_URL}hs-logo.svg`} alt="" width="36" height="36" />
         <div className="hs-clock">
@@ -491,21 +532,34 @@ function Play({ state, setState, onMenu, onSettings, theme, setTheme }) {
           <small>{clockText(state).split(" | ").slice(0, 2).join(" · ")} · {state.location}</small>
         </div>
         <div className="hs-gauges">
-          <Gauge icon="bolt" label="Energy" value={st.energy} warn={st.energy < 25} />
-          <Gauge icon="pulse" label="Stress" value={st.stress} warn={st.stress > 75} />
+          <Gauge icon="bolt" label="Energy" value={st.energy} warn={st.energy < 20}
+            hint="Wears down as time passes; sleep restores it. Under 20 you're exhausted (gains with talents halved); at 0 you pass out." />
+          <Gauge icon="pulse" label="Stress" value={st.stress} warn={st.stress >= 70}
+            hint="Builds from staying up late and running on empty. At 70+ synergy gains are halved and pay drops 25%; at 100 you burn out." />
           <Gauge icon="star" label="Rep" value={st.reputation} />
           <div className="hs-funds" title="Funds"><Icon name="yen" size={16} /> ¥{st.funds.toLocaleString()}</div>
         </div>
         <div className="hs-top-actions">
+          <button className="hs-icon-btn" onClick={() => setMusic((m) => ({ ...m, on: !m.on }))} aria-pressed={music.on}
+            aria-label={music.on ? "Music on" : "Music off"} title={music.on ? `Music: ${MOOD_LABEL[mood]} (click to mute)` : "Music off"}><Icon name={music.on ? "music" : "mute"} /></button>
+          {music.on && <input className="hs-volume" type="range" min="0" max="1" step="0.05" value={music.volume} aria-label="Music volume"
+            onChange={(e) => setMusic((m) => ({ ...m, volume: Number(e.target.value) }))} />}
           <button className="hs-icon-btn" onClick={undo} disabled={busy || !past.length} aria-label="Undo" title="Undo (Ctrl+Z)"><Icon name="undo" /></button>
           <ThemeToggle theme={theme} setTheme={setTheme} />
           <button className="hs-icon-btn" onClick={onSettings} aria-label="AI Settings" title="AI Settings"><Icon name="gear" /></button>
           <button className="hs-icon-btn" onClick={onMenu} aria-label="Menu" title="Menu"><Icon name="menu" /></button>
         </div>
+        {(st.energy < 20 || st.stress >= 70) && (
+          <p className="hs-condition" role="status">
+            {st.energy < 20 && <span><Icon name="bolt" size={14} /> Exhausted: gains with talents are halved. Rest or sleep.</span>}
+            {st.stress >= 70 && <span><Icon name="pulse" size={14} /> Stressed: synergy gains halved, pay −25%. Unwind or sleep early.</span>}
+          </p>
+        )}
       </header>
 
       <main className="hs-story">
-        {state.log.map((e, i) => e.role === "gm" ? (
+        {firstShown > 0 && <button className="hs-earlier" onClick={() => setShown((n) => n + 20)}>Show earlier ({firstShown})</button>}
+        {state.log.slice(firstShown).map((e, j) => { const i = firstShown + j; return e.role === "gm" ? (
           <article key={i} className="hs-turn" style={{ "--loc-a": loc(e.place).bg[0], "--loc-b": loc(e.place).bg[1] }}>
             <div className="hs-stage">
               <span className="hs-stage-tag"><Icon name={loc(e.place).icon} size={14} /> {e.place} · {e.at}</span>
@@ -518,8 +572,8 @@ function Play({ state, setState, onMenu, onSettings, theme, setTheme }) {
             </div>
             <div className="hs-narration"><ReactMarkdown>{e.text}</ReactMarkdown></div>
           </article>
-        ) : <p key={i} className="hs-you">▶ {e.text}</p>)}
-        {busy && <p className="hs-thinking" aria-live="polite"><span className="hs-dots" aria-hidden="true" /> The story continues… <button onClick={() => abort.current?.abort()}>Cancel</button></p>}
+        ) : <p key={i} className="hs-you">▶ {e.text}</p>; })}
+        {busy && <p className="hs-thinking" aria-live="polite"><span className="hs-dots" aria-hidden="true" /> {queue.length > 1 ? `Playing out your ${queue.length} actions…` : "The story continues…"} <button onClick={() => abort.current?.abort()}>Cancel</button></p>}
         {error && <div className="hs-error" role="alert">{error.msg} <button onClick={onSettings}>AI Settings</button> <button onClick={() => (error.opening ? run([{ text: null }], true) : run(queue))}>Retry</button></div>}
         <div ref={logEnd} />
         {!busy && state.log.length > 0 && (
@@ -534,6 +588,11 @@ function Play({ state, setState, onMenu, onSettings, theme, setTheme }) {
               <input value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="Custom action — type anything you want to say or do" aria-label="Custom action" />
               <button className="hs-primary" disabled={!custom.trim()}>Add</button>
             </form>
+            {state.minutes >= EVENING && (
+              <button className="hs-sleep" onClick={() => sendAll([...queue, { text: "I call it a day: I say my goodbyes, head home and go to sleep.", sleep: true }])}>
+                <Icon name="bed" size={18} /><span><b>Call it a day</b>{state.minutes < 22 * 60 ? "Bed before midnight: a full night's sleep (more energy, less stress)." : "Head home and sleep."}</span>
+              </button>
+            )}
           </section>
         )}
       </main>
@@ -552,11 +611,19 @@ function Play({ state, setState, onMenu, onSettings, theme, setTheme }) {
         )}
         {tab === "bonds" && (
           <div className="hs-tab-body">
-            {Object.entries(state.rel).map(([n, r]) => (
+            {bonds.length > 1 && (
+              <label className="hs-sort">Sort by
+                <select value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
+                  {Object.entries(SORTS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                </select>
+              </label>
+            )}
+            {bonds.map(([n, r]) => (
               <button key={n} className="hs-bond" onClick={() => setProfile(n)} aria-label={`${n}, open profile`}>
                 <Face name={n} size={48} />
                 <span>
-                  <b>{n}</b><small className="hs-muted">{r.status} · {state.where[n]?.place}</small>
+                  <b>{n} <span className={`hs-tier hs-tier-${tierOf(r).id}`}>{tierOf(r).label}{tendencyOf(r) && ` · ${tendencyOf(r).label}`}</span></b>
+                  <small className="hs-muted">{r.status} · {state.where[n]?.place}</small>
                   <Gauge icon="heart" label="Affection" value={r.affection} />
                   <Gauge icon="link" label="Synergy" value={r.synergy} />
                 </span>
@@ -565,10 +632,17 @@ function Play({ state, setState, onMenu, onSettings, theme, setTheme }) {
             {!Object.keys(state.rel).length && <p className="hs-muted">No bonds yet. Go meet someone!</p>}
           </div>
         )}
-        {tab === "week" && <div className="hs-tab-body"><WeekTab state={state} /></div>}
+        {tab === "week" && <div className="hs-tab-body"><WeekTab state={state} busy={busy} act={enqueue} /></div>}
       </aside>
+      <nav className="hs-bottom-nav" aria-label="Panels">
+        {[["story", "book", "Story"], ["map", "map", "Map"], ["bonds", "heart", "Bonds"], ["week", "calendar", "Week"]].map(([id, icon, label]) => {
+          const on = id === "story" ? view === "story" : view === "side" && tab === id;
+          return <button key={id} className={on ? "on" : ""} aria-pressed={on} onClick={() => { if (id === "story") setView("story"); else { setView("side"); setTab(id); } }}>
+            <Icon name={icon} size={20} /><span>{label}</span></button>;
+        })}
+      </nav>
       {profile && <Profile state={state} name={profile} busy={busy} act={enqueue} onClose={() => setProfile(null)} />}
-      {queue.length > 0 && (
+      {queue.length > 0 && !busy && (
         <section className="hs-queue" aria-label="Queued actions">
           <ol>
             {queue.map((q, i) => (

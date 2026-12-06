@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyResult, buy, castIn, clockText, formGroups, goalProgress, hereWith, migrate, newGame, placeOf, removeItem } from "./state.js";
+import { applyResult, buy, castIn, clockText, formGroups, goalProgress, hereWith, migrate, newGame, payFor, placeOf, removeItem, tierOf } from "./state.js";
 import { LOCATIONS, PLACES, TALENTS } from "./data.js";
 import { outfitOf, portraitOf, spriteOf } from "./art.js";
 import { BOXES } from "./boxes.js";
@@ -17,7 +17,7 @@ test("a turn clamps stats, caps swings and advances the clock", () => {
     relationships: [{ name: "Mori Calliope", affection: 99, synergy: "4", status: "Curious" }],
     options: ["Say hi", { type: "Flirt", text: "Wink" }],
   }, "I wave.", never);
-  assert.equal(s1.stats.energy, 100); // 90 + capped 15, clamped to 100
+  assert.equal(s1.stats.energy, 99); // 90 + 50 capped at 30, clamped to 100, minus half an hour's wear
   assert.equal(s1.stats.stress, 25);
   assert.equal(s1.stats.funds, 57000);
   assert.deepEqual(s1.rel["Mori Calliope"], { affection: 25, synergy: 14, status: "Curious", unlocked: [] });
@@ -42,8 +42,10 @@ test("time passes as long as the action takes; the day ends at midnight or when 
   assert.equal(clockText(next), "Day 2 | Tuesday | 9:00 AM");
   assert.equal(next.location, "Your Apartment"); // you went home
   assert.equal(next.recap.day, 1);
-  const early = applyResult(s0, { narration: "You turn in.", minutes: 20, day_ends: true }, "I go home to sleep.", never);
-  assert.equal(early.day, 2);
+  const early = applyResult(s0, { narration: "You turn in.", minutes: 20, day_ends: true }, "I chat.", never);
+  assert.equal(early.day, 1); // a morning action can't end the day
+  const evening = applyResult({ ...s0, slot: 2, minutes: 20 * 60 }, { narration: "You turn in.", minutes: 20, day_ends: true }, "I go home to sleep.", never);
+  assert.equal(evening.day, 2);
   assert.equal(migrate({ log: [], slot: 2 }).minutes, 17 * 60); // old saves get a time
 });
 
@@ -113,7 +115,7 @@ test("the day's end leaves a recap, and a new day starts clean", () => {
   let s = newGame({ name: "", role: "rookie" });
   s = applyResult({ ...s, slot: 3, minutes: 23 * 60 + 30 }, { narration: ".", minutes: 60, stats: { stress: 10 }, relationships: [{ name: "Usada Pekora", affection: 5 }] }, "I stay up.", never);
   assert.equal(s.recap.day, 1);
-  assert.equal(s.recap.stats.stress, 10);
+  assert.equal(s.recap.stats.stress, 11); // +10, and +1 for staying up past 10 PM
   assert.deepEqual(s.recap.bonds, [{ name: "Usada Pekora", affection: 5, synergy: 0 }]);
   assert.deepEqual(s.recap.met, ["Usada Pekora"]);
   assert.deepEqual(s.met, []);
@@ -149,7 +151,7 @@ test("role goals: progress, a win, and the season's end", () => {
   assert.equal(goalProgress(s).done, false);
   const won = applyResult({ ...s, stats: { ...s.stats, funds: 300000, reputation: 60 } }, { narration: "." }, "I sell.", never);
   assert.deepEqual(won.ending, { won: true, day: 1 });
-  const late = applyResult({ ...s, day: 30 }, { narration: ".", day_ends: true }, "I sleep.", never);
+  const late = applyResult({ ...s, day: 30, slot: 2, minutes: 21 * 60 }, { narration: ".", day_ends: true }, "I sleep.", never);
   assert.deepEqual(late.ending, { won: false, day: 31 });
   assert.deepEqual(migrate({ log: [], slot: 0, stats: s.stats, rel: {}, player: s.player }).inventory, []); // old saves gain a bag
 });
@@ -214,4 +216,88 @@ test("the Game Master is told the time, what's left of the day, and when a new d
   assert.doesNotMatch(p, /A NEW DAY/);
   const next = applyResult({ ...s, minutes: 23 * 60 + 50 }, { narration: "Goodnight." }, "I head home.", never);
   assert.match(buildSystemPrompt(next, "I wake up."), /A NEW DAY/);
+});
+
+test("invited talents come over: with_player moves them, and 'my place' is the apartment", () => {
+  let s = newGame({ name: "", role: "manager" });
+  s = { ...s, where: { ...s.where, "Usada Pekora": { place: s.location, doing: "chatting" } } };
+  s = applyResult(s, { narration: ".", location: "my place", with_player: ["Pekora"], world_updates: [{ name: "Usada Pekora", place: "her apartment" }] }, "Come over?", never);
+  assert.equal(s.location, "Your Apartment");
+  assert.equal(s.where["Usada Pekora"].place, "Your Apartment");
+  assert.ok(hereWith(s).includes("Usada Pekora"));
+  assert.equal(placeOf("home", "x", true), "Your Apartment");
+  assert.equal(placeOf("somewhere odd", "Shibuya"), "Shibuya"); // unknown places keep the old one
+  const odd = applyResult(s, { narration: ".", location: "the moon" }, "I wait.", never);
+  assert.equal(odd.location, "Your Apartment");
+});
+
+test("energy wears down, you pass out at zero, and sleep restores it by how stressed you are", () => {
+  const s0 = newGame({ name: "", role: "rookie" });
+  const worn = applyResult(s0, { narration: ".", minutes: 240 }, "I work.", never);
+  assert.equal(worn.stats.energy, s0.stats.energy - 12); // 4 hours: -12
+  const out = applyResult({ ...s0, stats: { ...s0.stats, energy: 5 } }, { narration: ".", minutes: 120 }, "I keep going.", never);
+  assert.equal(out.day, 2);
+  assert.match(out.recap.notes.join(), /passed out/);
+  const rested = applyResult({ ...s0, minutes: 21 * 60, slot: 2, stats: { ...s0.stats, energy: 30, stress: 30 } }, { narration: ".", day_ends: true }, "Bed.", never);
+  assert.equal(rested.stats.stress, 5); // -25 for a full night
+  assert.equal(rested.stats.energy, 98);
+  const tired = applyResult({ ...s0, stats: { ...s0.stats, energy: 10 } }, { narration: ".", relationships: [{ name: "Usada Pekora", affection: 10 }] }, "Hi.", never);
+  assert.equal(tired.rel["Usada Pekora"].affection, 15); // gains halved when exhausted
+});
+
+test("burnout ends the day and costs reputation", () => {
+  const s0 = newGame({ name: "", role: "rookie" });
+  const b = applyResult({ ...s0, stats: { ...s0.stats, stress: 95 } }, { narration: ".", stats: { stress: 10 } }, "More work.", never);
+  assert.equal(b.day, 2);
+  assert.equal(b.stats.reputation, s0.stats.reputation - 5);
+  assert.ok(b.stats.energy <= 50);
+});
+
+test("daily pay: base, synergy, requests and events; less when stressed", () => {
+  let s = newGame({ name: "", role: "manager" });
+  const asked = s.requests[0].name;
+  assert.equal(s.requests.length, 3);
+  s = applyResult(s, { narration: ".", relationships: [{ name: asked, synergy: 5 }], requests_done: [asked, asked] }, "I help.", never);
+  assert.equal(s.today.requests, 1); // once per request
+  assert.deepEqual(payFor(s), { base: 6000, work: 5000, stressed: false, total: 11000 });
+  assert.equal(payFor({ ...s, stats: { ...s.stats, stress: 80 } }).total, 8250);
+  const funds = s.stats.funds;
+  s = applyResult({ ...s, minutes: 23 * 60 + 50, slot: 3 }, { narration: "." }, "Late.", never);
+  assert.equal(s.stats.funds, funds + 11000);
+  assert.equal(s.recap.pay.total, 11000);
+  assert.equal(s.today.requests, 0);
+  assert.equal(s.requests.length, 3);
+});
+
+test("tiers, lovers with a tendency, neglect, jealousy and breakups", () => {
+  let s = newGame({ name: "", role: "manager" });
+  assert.equal(tierOf({ affection: 45 }).label, "Friend");
+  assert.equal(tierOf({ affection: 85 }).label, "Special someone");
+  s = { ...s, rel: { "Usada Pekora": { affection: 70, synergy: 10, status: "", unlocked: [] }, "Houshou Marine": { affection: 85, synergy: 10, status: "", unlocked: [] } } };
+  s = applyResult(s, { narration: ".", lovers: ["Pekora", "Marine"] }, "I confess.", never);
+  assert.equal(s.rel["Usada Pekora"].lover, undefined); // not close enough yet
+  assert.equal(s.rel["Houshou Marine"].lover, true);
+  assert.equal(tierOf(s.rel["Houshou Marine"]).label, "Lovers");
+  assert.ok(s.rel["Houshou Marine"].tendency);
+  // A clingy lover you ignored all day while flirting with someone else.
+  s = { ...s, met: [], rel: { ...s.rel, "Houshou Marine": { ...s.rel["Houshou Marine"], tendency: "yandere", affection: 55 } } };
+  s = applyResult({ ...s, minutes: 23 * 60 + 50, slot: 3 }, { narration: ".", relationships: [{ name: "Usada Pekora", affection: 5 }] }, "Flirt.", never);
+  assert.equal(s.rel["Houshou Marine"].affection, 46); // -3 neglect, -6 jealous
+  assert.equal(s.rel["Houshou Marine"].lover, undefined); // under 50: broke up
+  assert.match(s.recap.notes.join(" "), /broke up/);
+});
+
+test("garbage replies never crash or corrupt the state", () => {
+  const junk = [null, 5, "text", [], { stats: "x" }, { relationships: "x", world_updates: [null, 3, { name: {} }], memory: [{}], options: [null, 3, {}] },
+    { minutes: -50, stats: { energy: NaN, funds: "lots" } }, { location: {}, with_player: [null, 7, "nobody"], lovers: {}, requests_done: [null] },
+    { relationships: [{ name: "Pekora", affection: "1e9", synergy: Infinity }], minutes: 1e12, day_ends: "yes" }];
+  let s = newGame({ name: "", role: "indie" });
+  for (const r of junk) {
+    s = applyResult(s, r, "Do something.", Math.random);
+    for (const k of ["energy", "stress", "reputation"]) assert.ok(s.stats[k] >= 0 && s.stats[k] <= 100, k);
+    assert.ok(Number.isFinite(s.stats.funds));
+    assert.ok(s.minutes >= 540 && s.minutes <= 1440);
+    assert.equal(Object.keys(s.where).length, TALENTS.length);
+    assert.equal(typeof s.location, "string");
+  }
 });

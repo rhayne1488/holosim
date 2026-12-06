@@ -1,9 +1,14 @@
 // HoloSim game state. Pure (no browser APIs) so it's tested in node.
-import { GENDERS, MILESTONES, PLACES, ROLES, SCHEDULE, SEASON_DAYS, SHOP, TALENTS } from "./data.js";
+import { GENDERS, LOVER, MILESTONES, PAY, PLACES, REQUESTS, ROLES, SCHEDULE, SEASON_DAYS, SHOP, TALENTS, TENDENCIES, TIERS } from "./data.js";
 
 export const SLOTS = ["Morning", "Afternoon", "Evening", "Late Night"];
 export const WEEK = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const MAX_SWING = 15; // per stat per turn, so one reply can't jump a relationship from 10 to 90
+const REST_SWING = 30; // energy a single turn of rest can give back
+const DRAIN = 20; // minutes of activity per point of energy
+const TIRED = 20; // energy below this: you're exhausted and gains with talents are halved
+const STRESSED = 70; // stress at or above this: synergy gains halved and less pay
+const EVENING = 18 * 60; // the earliest the story may end the day by sending you to bed
 const DRIFT = 0.35; // share of talents not with the player who move on each new time block
 const MEMORY = 8; // notes kept per talent
 const START = "hololive HQ Lobby";
@@ -26,9 +31,18 @@ export const minutesLeft = (s) => MIDNIGHT - s.minutes;
 export const clockText = (s) => `Day ${s.day} | ${WEEK[(s.day - 1) % 7]} | ${timeText(s.minutes ?? SLOT_START[s.slot])}`;
 export const eventAt = (day, slot) => SCHEDULE.find((e) => e.weekday === (day - 1) % 7 && e.slot === slot) || null;
 
-// The game's place for a free-text location ("the 3D studio" -> "3D Studio"), or the text itself.
-export const placeOf = (text) => PLACE_NAMES.find((p) => p.toLowerCase() === String(text).toLowerCase())
-  || PLACE_NAMES.find((p) => String(text).toLowerCase().includes(p.toLowerCase().replace(/ \(.*\)/, ""))) || String(text);
+// The game's place for a free-text location ("the 3D studio" -> "3D Studio"), or `fallback` (the text itself by default).
+// "my place", "your apartment" and the like are the player's apartment; for the player, plain "home" is too.
+const APARTMENT = /apartment|\b(my|your|the player'?s) (place|home|room)\b/i;
+export function placeOf(text, fallback = String(text), player = false) {
+  const t = String(text).toLowerCase();
+  if (APARTMENT.test(t) || (player && /\bhome\b/.test(t) && !/stream|offline/.test(t))) return "Your Apartment";
+  return PLACE_NAMES.find((p) => p.toLowerCase() === t) || PLACE_NAMES.find((p) => t.includes(p.toLowerCase().replace(/ \(.*\)/, ""))) || fallback;
+}
+
+// How close you are with a talent: lovers once she said yes, otherwise by affection.
+export const tierOf = (r) => (r?.lover ? LOVER : TIERS.findLast((t) => (r?.affection ?? 0) >= t.at));
+export const tendencyOf = (r) => TENDENCIES.find((t) => t.id === r?.tendency) || null;
 
 // Somewhere to be at this time of day: late at night nearly everyone is home.
 function roam(slot, rng) {
@@ -69,7 +83,32 @@ export function formGroups(where, rng, playerAt = null, keep = [], fixed = new S
 const snapshot = (s) => ({ stats: { ...s.stats }, rel: Object.fromEntries(Object.entries(s.rel || {}).map(([n, r]) => [n, { affection: r.affection, synergy: r.synergy }])) });
 
 // Fields added after v2; filled in for old saves.
-const EXTRA = () => ({ inventory: [], owned: [], memory: {}, met: [], unlocks: [], recap: null, ending: null, event: null, groups: [] });
+const EXTRA = () => ({ inventory: [], owned: [], memory: {}, met: [], unlocks: [], recap: null, ending: null, event: null, groups: [], requests: [], today: freshDay() });
+const freshDay = () => ({ synergy: 0, requests: 0, events: [], closer: [] }); // the day's work, paid at its end
+
+// A few small jobs talents need a hand with today.
+function postRequests(rng) {
+  const names = TALENTS.map((t) => t.name), texts = [...REQUESTS], out = [];
+  for (let i = 0; i < 3; i++) out.push({ name: names.splice(Math.floor(rng() * names.length), 1)[0], text: texts.splice(Math.floor(rng() * texts.length), 1)[0], done: false });
+  return out;
+}
+
+// Pay for the day just ended.
+export function payFor(s) {
+  const t = s.today || freshDay();
+  const base = PAY.base[s.player.role] ?? PAY.base.rookie;
+  const work = t.synergy * PAY.synergy + t.requests * PAY.request + t.events.length * PAY.event;
+  const stressed = s.stats.stress >= STRESSED;
+  return { base, work, stressed, total: Math.round((base + work) * (stressed ? PAY.stressed : 1)) };
+}
+
+// Her way of loving you, picked when you get together. Other close bonds make jealousy likelier.
+function pickTendency(s, name, rng) {
+  const rivals = Object.entries(s.rel).filter(([n, r]) => n !== name && r.affection >= 60).length;
+  const weights = TENDENCIES.map((t) => (t.jealous >= 4 ? 1 + rivals * 2 : 2));
+  let roll = rng() * weights.reduce((a, b) => a + b, 0);
+  return TENDENCIES.find((_, i) => (roll -= weights[i]) < 0)?.id || TENDENCIES[0].id;
+}
 
 export function newGame({ name, role, gender }, rng = Math.random) {
   const r = ROLES.find((x) => x.id === role) || ROLES[0];
@@ -89,6 +128,7 @@ export function newGame({ name, role, gender }, rng = Math.random) {
     ...EXTRA(),
   };
   s.groups = formGroups(s.where, rng);
+  s.requests = postRequests(rng);
   return { ...s, dayStart: snapshot(s) };
 }
 
@@ -135,64 +175,134 @@ export function applyResult(state, r, action, rng = Math.random) {
   const s = { ...migrate(state), log: [...state.log] };
   s.stats = { ...s.stats }; s.rel = { ...s.rel }; s.where = { ...s.where }; s.memory = { ...s.memory };
   s.met = [...s.met]; s.unlocks = [...s.unlocks];
+  s.today = { ...freshDay(), ...s.today }; s.today.events = [...s.today.events]; s.today.closer = [...s.today.closer];
+  s.requests = s.requests.map((q) => ({ ...q }));
+  r = r && typeof r === "object" && !Array.isArray(r) ? r : { narration: String(r ?? "") };
+  const list = (v) => (Array.isArray(v) ? v : []);
+  // A talent's exact name, or the one a nickname or part of a name points to ("Pekora", "Calli").
+  const nameOf = (v) => (typeof v === "string" && s.where[v] ? v : castIn(String(v ?? ""))[0] || null);
   if (action) s.log.push({ role: "user", text: action });
-  if (r.location) s.location = placeOf(r.location);
+  if (r.location) s.location = placeOf(r.location, s.location, true);
   s.log.push({ role: "gm", text: String(r.narration || "").trim() || "(The Game Master said nothing.)", at: clockText(state), day: state.day, place: s.location });
 
-  const d = r.stats || {};
-  for (const k of ["energy", "stress", "reputation"]) s.stats[k] = clamp(s.stats[k] + swing(d[k]));
+  const d = r.stats && typeof r.stats === "object" ? r.stats : {};
+  s.stats.energy = clamp(s.stats.energy + Math.max(-MAX_SWING, Math.min(REST_SWING, num(d.energy))));
+  for (const k of ["stress", "reputation"]) s.stats[k] = clamp(s.stats[k] + swing(d[k]));
   s.stats.funds = Math.round(s.stats.funds + num(d.funds));
 
-  for (const x of Array.isArray(r.relationships) ? r.relationships : []) {
-    if (!x?.name || !s.where[x.name]) continue; // only real talents
-    const cur = s.rel[x.name] || { affection: 10, synergy: 10, status: "Just met", unlocked: [] };
+  // Exhausted, you make less of an impression; stressed, your work suffers.
+  const tired = s.stats.energy < TIRED, stressed = s.stats.stress >= STRESSED;
+  const gain = (v, halve) => { const g = swing(v); return g > 0 && halve ? Math.ceil(g / 2) : g; };
+  for (const x of list(r.relationships)) {
+    const name = nameOf(x?.name);
+    if (!name) continue; // only real talents
+    const cur = s.rel[name] || { affection: 10, synergy: 10, status: "Just met", unlocked: [] };
     const next = {
-      affection: clamp(cur.affection + swing(x.affection)),
-      synergy: clamp(cur.synergy + swing(x.synergy)),
-      status: String(x.status || cur.status),
+      ...cur,
+      affection: clamp(cur.affection + gain(x.affection, tired)),
+      synergy: clamp(cur.synergy + gain(x.synergy, tired || stressed)),
+      status: String(x.status || cur.status).slice(0, 80),
       unlocked: [...(cur.unlocked || [])],
     };
     for (const m of MILESTONES) {
-      if (next.affection >= m.at && !next.unlocked.includes(m.id)) { next.unlocked.push(m.id); s.unlocks.push(`${x.name}: ${m.label}`); }
+      if (next.affection >= m.at && !next.unlocked.includes(m.id)) { next.unlocked.push(m.id); s.unlocks.push(`${name}: ${m.label}`); }
     }
-    s.rel[x.name] = next;
-    if (!s.met.includes(x.name)) s.met.push(x.name);
+    s.today.synergy += Math.max(0, next.synergy - cur.synergy);
+    if (next.affection > cur.affection && !s.today.closer.includes(name)) s.today.closer.push(name);
+    s.rel[name] = breakUp(next, name, s.unlocks);
+    if (!s.met.includes(name)) s.met.push(name);
+  }
+
+  // She said yes: you're together. Only someone you're already very close to can.
+  for (const v of list(r.lovers)) {
+    const name = nameOf(v), cur = s.rel[name];
+    if (!cur || cur.lover || cur.affection < LOVER.at) continue;
+    const tendency = pickTendency(s, name, rng);
+    s.rel[name] = { ...cur, lover: true, tendency };
+    s.unlocks.push(`${name}: ${LOVER.label} (${tendencyOf({ tendency }).label})`);
+  }
+
+  // Requests you helped with today.
+  for (const v of list(r.requests_done)) {
+    const q = s.requests.find((x) => !x.done && x.name === nameOf(v));
+    if (q) { q.done = true; s.today.requests += 1; }
   }
 
   // Short notes on what happened with each talent, so later turns remember it past the recent log.
-  for (const m of Array.isArray(r.memory) ? r.memory : []) {
-    if (!s.where[m?.name] || !m.note) continue;
-    s.memory[m.name] = [...(s.memory[m.name] || []), `Day ${state.day}: ${String(m.note).slice(0, 200)}`].slice(-MEMORY);
+  for (const m of list(r.memory)) {
+    const name = nameOf(m?.name);
+    if (!name || !m.note) continue;
+    s.memory[name] = [...(s.memory[name] || []), `Day ${state.day}: ${String(m.note).slice(0, 200)}`].slice(-MEMORY);
   }
 
   // The story moves people first; then, on a new time block, some of those not with the player move on.
   const moved = new Set();
-  for (const u of Array.isArray(r.world_updates) ? r.world_updates : []) {
-    if (!s.where[u?.name]) continue;
-    const place = u.place ? placeOf(u.place) : s.where[u.name].place;
-    s.where[u.name] = { place, doing: String(u.doing || s.where[u.name].doing) };
-    moved.add(u.name);
+  for (const u of list(r.world_updates)) {
+    const name = nameOf(u?.name);
+    if (!name) continue;
+    s.where[name] = { place: u.place ? placeOf(u.place, s.where[name].place) : s.where[name].place, doing: String(u.doing || s.where[name].doing).slice(0, 80) };
+    moved.add(name);
   }
+  // Whoever comes along with the player (an accepted invitation home, a walk to the café) ends up where the player is.
+  for (const v of list(r.with_player)) {
+    const name = nameOf(v);
+    if (!name) continue;
+    s.where[name] = { place: s.location, doing: s.where[name].place === s.location ? s.where[name].doing : "With you" };
+    moved.add(name);
+  }
+  // An agency event you showed up to counts as work.
+  if (action && s.event && s.location === s.event.place && !s.today.events.includes(s.event.title)) s.today.events.push(s.event.title);
 
   if (Array.isArray(r.world_ticker)) s.ticker = r.world_ticker.map(String).slice(0, 3);
-  s.options = (Array.isArray(r.options) ? r.options : [])
+  s.options = list(r.options)
     .map((o) => (typeof o === "string" ? { type: "", text: o } : { type: String(o?.type || ""), text: String(o?.text || "") }))
     .filter((o) => o.text).slice(0, 4);
 
   // Time passes as long as the action took; the world only reshuffles when a new time block (or day) begins.
   const spent = Math.min(STEP.max, Math.max(STEP.min, Math.round(num(r.minutes)) || STEP.fallback));
-  const dayOver = action && (s.minutes + spent >= MIDNIGHT || r.day_ends === true);
-  const newBlock = action && (dayOver || slotOf(s.minutes + spent) !== s.slot);
-  if (action) s.minutes += spent;
+  const end = s.minutes + spent;
+  if (action) {
+    // Being up and about wears you down; staying up late or running on empty piles on stress.
+    s.stats.energy = clamp(s.stats.energy - spent / DRAIN);
+    const late = Math.max(0, Math.min(end, MIDNIGHT) - Math.max(s.minutes, 22 * 60));
+    s.stats.stress = clamp(s.stats.stress + late / 30 + (s.stats.energy < TIRED ? 3 : 0));
+  }
+  const passedOut = action && s.stats.energy <= 0;
+  const burnout = action && s.stats.stress >= 100;
+  // The story can send you to bed only in the evening; before that a "day_ends" is ignored.
+  const dayOver = action && (end >= MIDNIGHT || (r.day_ends === true && end >= EVENING) || passedOut || burnout);
+  const newBlock = action && (dayOver || slotOf(end) !== s.slot);
+  if (action) s.minutes = Math.min(end, MIDNIGHT);
   if (dayOver) {
-    // The player goes home and sleeps; tomorrow everyone starts their own day.
-    s.recap = dayRecap(s, state.day);
+    // Payday, then lovers react to how you treated them, then the player goes home and sleeps.
+    const pay = payFor(s);
+    s.stats.funds += pay.total;
+    const notes = [];
+    if (passedOut) notes.push("You ran out of energy and passed out. You'll wake up groggy.");
+    if (burnout) notes.push("Stress hit its limit: you burned out. Reputation -5, and you'll wake up drained.");
+    for (const [name, rel] of Object.entries(s.rel)) {
+      const t = rel.lover && tendencyOf(rel);
+      if (!t) continue;
+      const neglect = s.met.includes(name) ? 0 : t.neglect;
+      const jealous = s.today.closer.some((n) => n !== name) ? t.jealous : 0;
+      if (!neglect && !jealous) continue;
+      notes.push(`${name} ${neglect ? "missed you today" : ""}${neglect && jealous ? " and " : ""}${jealous ? "noticed you got closer to someone else" : ""} (affection -${neglect + jealous}).`);
+      s.rel[name] = breakUp({ ...rel, affection: clamp(rel.affection - neglect - jealous), status: jealous ? "Jealous" : "Missing you" }, name, notes);
+    }
+    s.recap = { ...dayRecap(s, state.day), pay, notes };
+    // Sleep: a full night (in bed before midnight) does the most good.
+    const fullNight = end < MIDNIGHT && !passedOut && !burnout;
+    s.stats.stress = clamp(s.stats.stress - (fullNight ? 25 : 15));
+    s.stats.energy = clamp(100 - s.stats.stress / 3 - (fullNight ? 0 : 15));
+    if (burnout) { s.stats.energy = Math.min(s.stats.energy, 50); s.stats.reputation = clamp(s.stats.reputation - 5); }
     s.day += 1;
     s.minutes = SLOT_START[0];
     s.location = "Your Apartment";
     s.where = seedWhere(0, rng);
     moved.clear();
     s.groups = [];
+    s.requests = postRequests(rng);
+    s.today = freshDay();
     s.dayStart = snapshot(s); s.met = []; s.unlocks = [];
   }
   if (newBlock) {
@@ -221,6 +331,14 @@ export function applyResult(state, r, action, rng = Math.random) {
     else if (s.day > SEASON_DAYS) s.ending = { won: false, day: s.day };
   }
   return s;
+}
+
+// Below the breakup line, lovers go back to being close friends.
+function breakUp(rel, name, notes) {
+  if (!rel.lover || rel.affection >= LOVER.breakup) return rel;
+  notes.push(`${name}: you broke up`);
+  const { lover: _l, tendency: _t, ...rest } = rel;
+  return rest;
 }
 
 function dayRecap(s, day) {

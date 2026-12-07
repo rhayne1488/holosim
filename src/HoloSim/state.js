@@ -377,6 +377,7 @@ export function applyResult(state, r, action, rng = Math.random) {
     s.stats.stress = clamp(s.stats.stress - (fullNight ? 25 : 15));
     s.stats.energy = clamp(100 - s.stats.stress / 3 - (fullNight ? 0 : 15));
     if (burnout) { s.stats.energy = Math.min(s.stats.energy, 50); s.stats.reputation = clamp(s.stats.reputation - 5); }
+    s.recap.sleep = { full: fullNight, energy: s.stats.energy, stress: s.stats.stress }; // how you wake up (before the morning's happening)
     s.day += 1;
     s.minutes = SLOT_START[0];
     s.location = "Your Apartment";

@@ -334,3 +334,4 @@
   .hs-suggest { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .hs-suggest > * { flex: none; white-space: nowrap; }
 }
+.hs-recap-sleep { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 10px 12px; border-radius: 12px; background: var(--hs-soft); }

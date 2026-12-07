@@ -243,6 +243,7 @@ test("energy wears down, you pass out at zero, and sleep restores it by how stre
   const rested = applyResult({ ...s0, minutes: 21 * 60, slot: 2, stats: { ...s0.stats, energy: 30, stress: 30 } }, { narration: ".", day_ends: true }, "Bed.", never);
   assert.equal(rested.stats.stress, 5); // -25 for a full night
   assert.equal(rested.stats.energy, 98);
+  assert.deepEqual(rested.recap.sleep, { full: true, energy: 98, stress: 5 }); // the recap shows how you woke up
   const tired = applyResult({ ...s0, stats: { ...s0.stats, energy: 10 } }, { narration: ".", relationships: [{ name: "Usada Pekora", affection: 10 }] }, "Hi.", never);
   assert.equal(tired.rel["Usada Pekora"].affection, 15); // gains halved when exhausted
 });

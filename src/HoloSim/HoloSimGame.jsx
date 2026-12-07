@@ -216,6 +216,11 @@ function Recap({ recap, onClose }) {
           <div key={k} className={recap.stats[k] > 0 ? "up" : recap.stats[k] < 0 ? "down" : ""}><small>{label}</small><b>{signed(recap.stats[k] || 0)}</b></div>
         ))}
       </div>
+      <p className="hs-muted">Today's changes, before you sleep.</p>
+      {recap.sleep && (
+        <p className="hs-recap-sleep"><Icon name="bed" size={18} /> {recap.sleep.full ? "A full night's sleep" : "A short night"}: you wake up with
+          {" "}<b>Energy {recap.sleep.energy}</b> and <b>Stress {recap.sleep.stress}</b>.{!recap.sleep.full && " Get to bed before midnight to wake up fresher."}</p>
+      )}
       {recap.bonds.length > 0 && <>
         <h3>Bonds</h3>
         {recap.bonds.map((b) => (

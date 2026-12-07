@@ -83,13 +83,6 @@
   background: linear-gradient(135deg, var(--hs-pink), #ff8fc0); box-shadow: var(--hs-shadow); }
 .hs-thinking { display: flex; align-items: center; gap: 10px; color: var(--hs-muted); }
 .hs-dots { width: 36px; height: 10px; background: radial-gradient(circle, var(--hs-accent) 40%, transparent 45%) 0 50% / 12px 10px repeat-x; animation: hs-blink 1s infinite; }
-.hs-choices { display: grid; gap: 8px; }
-.hs-root .hs-choices > button { display: flex; gap: 12px; align-items: center; text-align: left; background: var(--hs-card); }
-.hs-choices kbd { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; font: 700 14px/1 inherit;
-  background: var(--hs-soft); border: 1px solid var(--hs-line); color: var(--hs-accent); }
-.hs-choices button b { display: block; font-size: 12.5px; color: var(--hs-pink); text-transform: uppercase; letter-spacing: .04em; }
-.hs-choices form { display: flex; gap: 8px; }
-.hs-root .hs-choices form button { white-space: nowrap; }
 
 /* Side panel */
 .hs-side { grid-area: side; position: sticky; top: 72px; max-height: calc(100vh - 100px); display: flex; flex-direction: column;
@@ -101,7 +94,7 @@
 .hs-tab-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 12px; display: grid; grid-auto-rows: max-content; gap: 12px; align-content: start; }
 
 /* Map */
-.hs-map { position: relative; aspect-ratio: 1 / 1.05; border-radius: 16px; overflow: hidden; border: 1px solid var(--hs-line);
+.hs-map { position: relative; aspect-ratio: 1 / 1.25; border-radius: 16px; overflow: hidden; border: 1px solid var(--hs-line);
   background:
     linear-gradient(90deg, transparent 46.5%, rgba(255, 255, 255, .55) 46.5% 48.5%, transparent 48.5%),
     linear-gradient(0deg, transparent 28%, rgba(255, 255, 255, .55) 28% 30%, transparent 30%, transparent 63%, rgba(255, 255, 255, .55) 63% 65%, transparent 65%),
@@ -251,17 +244,6 @@
 .hs-role .hs-role-goal { display: flex; align-items: center; gap: 4px; color: var(--hs-pink); font-weight: 600; }
 
 /* Action queue: a dock that stays in view while you pick actions anywhere, until you run them */
-.hs-queue { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 15; width: min(640px, 94vw); max-height: 40vh;
-  display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 8px; padding: 12px; border-radius: 18px;
-  background: var(--hs-card-solid); border: 2px solid var(--hs-accent); box-shadow: var(--hs-shadow); }
-.hs-queue ol { margin: 0; padding-left: 22px; overflow: auto; display: grid; gap: 4px; }
-.hs-queue li { font-size: 14px; }
-.hs-queue li > * { vertical-align: middle; }
-.hs-queue li span { overflow-wrap: anywhere; }
-.hs-root .hs-queue li .hs-icon-btn { width: 30px; height: 30px; min-height: 0; margin-left: 6px; }
-.hs-queue-actions { display: flex; justify-content: flex-end; gap: 8px; }
-.hs-root .hs-queue-actions button { display: inline-flex; align-items: center; gap: 6px; }
-.hs-play:has(.hs-queue) { padding-bottom: 40vh; }
 
 /* Groups and talking to several people */
 .hs-groups { display: grid; gap: 6px; margin: 0 12px; }
@@ -296,9 +278,6 @@
 /* Energy and stress warnings, bedtime, older turns */
 .hs-condition { flex-basis: 100%; order: 4; margin: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 8px 14px; border-radius: 14px;
   background: color-mix(in srgb, var(--hs-warn) 14%, var(--hs-card)); color: var(--hs-warn); font-weight: 600; font-size: 13.5px; }
-.hs-root .hs-sleep { display: flex; gap: 12px; align-items: center; text-align: left; background: var(--hs-soft); }
-.hs-sleep b { display: block; }
-.hs-sleep span { font-size: 13px; color: var(--hs-muted); }
 .hs-root .hs-earlier { justify-self: center; font-size: 13px; }
 .hs-root input.hs-volume { width: 70px; min-height: 0; flex: none; padding: 0; accent-color: var(--hs-accent); }
 .hs-bottom-nav { display: none; }
@@ -319,7 +298,6 @@
     font-size: 12px; font-weight: 600; padding: 6px 0; min-height: 54px; }
   .hs-root .hs-bottom-nav button.on { color: var(--hs-accent); background: var(--hs-soft); }
   .hs-root .hs-bottom-nav button:hover { transform: none; }
-  .hs-queue { bottom: calc(66px + env(safe-area-inset-bottom)); }
 }
 
 /* Journal: achievements, endings, date gallery */
@@ -332,3 +310,27 @@
 .hs-gallery figure { margin: 0; border: 1px solid var(--hs-line); border-radius: 14px; overflow: hidden; background: var(--hs-card-solid); }
 .hs-gallery img { width: 100%; height: 170px; object-fit: contain; background: linear-gradient(var(--hs-soft), var(--hs-card-solid)); display: block; }
 .hs-gallery figcaption { display: grid; gap: 2px; padding: 8px; font-size: 12.5px; }
+
+/* The action box (as in the One Piece game): suggestion chips add to your words, buttons elsewhere stage actions
+   above the box, and Act sends it all as one turn. It stays pinned to the bottom of the story. */
+.hs-compose { position: sticky; bottom: 0; z-index: 4; display: grid; gap: 8px; padding: 10px; border-radius: 18px;
+  background: var(--hs-card); border: 1px solid var(--hs-line); box-shadow: var(--hs-shadow); backdrop-filter: blur(10px); }
+.hs-suggest { display: flex; flex-wrap: wrap; gap: 6px; }
+.hs-root .hs-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; padding: 6px 12px; min-height: 36px; border-radius: 99px; border-style: dashed; text-align: left; }
+.hs-chip kbd { font: 700 11px/1 inherit; padding: 3px 6px; border-radius: 6px; background: var(--hs-soft); color: var(--hs-accent); }
+.hs-root .hs-sleep { border-style: solid; background: var(--hs-soft); }
+.hs-input { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.hs-staged { flex-basis: 100%; display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 10px; border: 2px dashed var(--hs-accent);
+  border-radius: 12px; background: var(--hs-soft); font-size: 14px; }
+.hs-staged span { flex: 1; overflow-wrap: anywhere; }
+.hs-root .hs-staged .hs-icon-btn { width: 30px; height: 30px; min-height: 0; }
+.hs-root .hs-input textarea { flex: 1; min-height: 44px; max-height: 30vh; resize: none; field-sizing: content; font: inherit; color: var(--hs-ink);
+  background: var(--hs-card-solid); border: 1px solid var(--hs-line); border-radius: 12px; padding: 10px 12px; }
+.hs-root .hs-input > .hs-primary { min-height: 44px; padding: 0 20px; }
+.hs-badge { position: absolute; top: 4px; margin-left: 18px; font: 700 11px/16px inherit; font-style: normal; min-width: 16px; padding: 0 4px; border-radius: 99px; background: var(--hs-pink); color: #fff; }
+.hs-bottom-nav button { position: relative; }
+@media (max-width: 960px) {
+  .hs-compose { bottom: calc(60px + env(safe-area-inset-bottom)); padding: 8px; }
+  .hs-suggest { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .hs-suggest > * { flex: none; white-space: nowrap; }
+}

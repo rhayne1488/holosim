@@ -65,7 +65,7 @@ PLAYER STATS: Energy ${st.energy}/100, Stress ${st.stress}/100, Reputation ${st.
 TODAY'S REQUESTS (small jobs talents need a hand with; helping is paid work):
 ${requests.join("\n") || "- none"}
 When the player actually finishes helping with one, list her name in "requests_done".
-MILESTONES (decided by the game, not you): a talent messages or calls the player only after "traded contacts", accepts a date only after "open to a date", and accepts an invitation to the player's apartment or a private collab only after "close". Without the milestone she declines kindly, in character. When someone goes along with the player (accepts an invitation home, walks with them somewhere), list her in "with_player" and the game brings her along. A talent at "special someone" may accept a confession: list her in "lovers" the turn she says yes (the game ignores it for anyone less close). When the player is out on a date with a talent this turn, put her name in "date_with" (otherwise leave it empty).
+MILESTONES (decided by the game, not you): a talent messages or calls the player only after "traded contacts", accepts a date only after "open to a date", and accepts an invitation to the player's apartment or a private collab only after "close". Without the milestone she declines kindly, in character. When someone goes along with the player (accepts an invitation home, walks with them somewhere), list her in "with_player" and the game brings her along. A talent at "special someone" may accept a confession: list her in "lovers" the turn she says yes (the game ignores it for anyone less close). When the player is out on a date with a talent this turn, put her name in "date_with" (otherwise leave it empty). When the player rests, naps or takes a real break this turn, set "resting": true: the game gives energy back by how long they rest (about 24 an hour), so don't add rest energy in "stats".
 RELATIONSHIPS SO FAR:
 ${rels.join("\n") || "- none yet"}
 
@@ -83,6 +83,7 @@ Reply with ONLY a JSON object, no other text:
   "requests_done": [],
   "lovers": [],
   "date_with": "",
+  "resting": false,
   "minutes": 15,
   "day_ends": false
 }

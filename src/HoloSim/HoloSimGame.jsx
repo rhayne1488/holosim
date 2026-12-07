@@ -573,9 +573,10 @@ function PlaceCard({ state, setState, place, busy, act, onProfile }) {
 function Play({ state, setState, slot, onNewGamePlus, onMenu, onSettings, theme, setTheme }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null); // { msg, opening } so Retry knows what to resend
-  const [queue, setQueue] = useState([]); // actions waiting to be sent together: { text, after? }
+  const [queue, setQueue] = useState([]); // button actions staged for the next turn: { text, after?, sleep? }
   const [past, setPast] = useState([]); // earlier states, newest last, for Undo (this session only)
-  const [custom, setCustom] = useState("");
+  const [input, setInput] = useState(""); // your own words for the turn; suggestions add to it
+  const inputRef = useRef(null);
   const [tab, setTab] = useState("map");
   const [selected, setSelected] = useState(state.location);
   const [profile, setProfile] = useState(null);
@@ -596,8 +597,18 @@ function Play({ state, setState, slot, onNewGamePlus, onMenu, onSettings, theme,
     if (busy || !past.length) return;
     setState(past.at(-1)); setPast((p) => p.slice(0, -1)); setError(null);
   };
-  // Buttons queue an action instead of playing it; `after` adjusts the state once its turn lands (e.g. takes a given gift out of the bag).
-  const enqueue = (text, after) => setQueue((q) => [...q, { text, after }]);
+  // Buttons stage an action instead of playing it; `after` adjusts the state once its turn lands (e.g. takes a given gift out of the bag).
+  const enqueue = (text, after) => setQueue((q) => (q.some((x) => x.text === text) ? q : [...q, { text, after }]));
+  // Suggestions are added to your words in the box; nothing runs until Act (or Enter).
+  const addToInput = (text) => {
+    setInput((cur) => { const t = cur.trim(); return t ? `${t}${/[.!?]$/.test(t) ? "" : "."} ${text}` : text; });
+    inputRef.current?.focus();
+  };
+  // Act: the staged actions plus what you typed, as one turn.
+  const send = (extra = []) => {
+    const items = [...queue, ...(input.trim() ? [{ text: input.trim() }] : []), ...extra];
+    if (items.length && !busy) run(items);
+  };
 
   // Sends every queued action at once, as one turn the story plays out in order. On an error they all stay queued.
   const run = async (items, opening = false) => {
@@ -607,7 +618,7 @@ function Play({ state, setState, slot, onNewGamePlus, onMenu, onSettings, theme,
     try {
       const next = await runTurn(state, text, { signal: abort.current.signal, sleep: items.some((it) => it.sleep) });
       const cur = items.reduce((s, it) => (it.after ? it.after(s) : s), next);
-      if (opening) setState(cur); else { commit(state, cur); setQueue([]); }
+      if (opening) setState(cur); else { commit(state, cur); setQueue([]); setInput(""); }
       setSelected(cur.location);
     } catch (e) {
       if (e?.name !== "AbortError") setError({ msg: e?.message || String(e), opening });
@@ -616,21 +627,20 @@ function Play({ state, setState, slot, onNewGamePlus, onMenu, onSettings, theme,
 
   useEffect(() => { if (!state.log.length && !busy) run([{ text: null }], true); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { logEnd.current?.scrollIntoView({ behavior: "smooth" }); }, [state.log.length, busy]);
-  // Number keys queue a suggested action and Ctrl+Z undoes, unless you're typing.
+  // Number keys add a suggestion to your action and Ctrl+Z undoes, unless you're typing.
   useEffect(() => {
     const onKey = (e) => {
       if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) || document.querySelector(".hs-modal")) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); return undo(); }
       if (busy || e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) return;
       const o = state.options[Number(e.key) - 1];
-      if (o) enqueue(o.text);
+      if (o) { e.preventDefault(); addToInput(o.text); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
 
   const st = state.stats;
-  const sendAll = (items) => { setQueue(items); run(items); };
   const rank = { acquaintance: 0, friend: 1, close: 2, special: 3, lover: 4 };
   const bonds = Object.entries(state.rel).sort(([a, x], [b, y]) => sortBy === "name" ? a.localeCompare(b)
     : sortBy === "recent" ? (state.met.indexOf(b) - state.met.indexOf(a)) || a.localeCompare(b)
@@ -687,26 +697,38 @@ function Play({ state, setState, slot, onNewGamePlus, onMenu, onSettings, theme,
             <div className="hs-narration"><ReactMarkdown>{e.text}</ReactMarkdown></div>
           </article>
         ) : <p key={i} className="hs-you">▶ {e.text}</p>; })}
-        {busy && <p className="hs-thinking" aria-live="polite"><span className="hs-dots" aria-hidden="true" /> {queue.length > 1 ? `Playing out your ${queue.length} actions…` : "The story continues…"} <button onClick={() => abort.current?.abort()}>Cancel</button></p>}
-        {error && <div className="hs-error" role="alert">{error.msg} <button onClick={onSettings}>AI Settings</button> <button onClick={() => (error.opening ? run([{ text: null }], true) : run(queue))}>Retry</button></div>}
+        {busy && <p className="hs-thinking" aria-live="polite"><span className="hs-dots" aria-hidden="true" /> The story continues… <button onClick={() => abort.current?.abort()}>Cancel</button></p>}
+        {error && <div className="hs-error" role="alert">{error.msg} <button onClick={onSettings}>AI Settings</button> <button onClick={() => (error.opening ? run([{ text: null }], true) : send())}>Retry</button></div>}
         <div ref={logEnd} />
-        {!busy && state.log.length > 0 && (
-          <section className="hs-choices" aria-label="What do you do?">
-            <h3>What do you do?</h3>
-            {state.options.map((o, i) => (
-              <button key={i} onClick={() => enqueue(o.text)}>
-                <kbd>{i + 1}</kbd><span>{o.type && <b>{o.type}</b>}{o.text}</span>
-              </button>
-            ))}
-            <form onSubmit={(e) => { e.preventDefault(); if (custom.trim()) { enqueue(custom.trim()); setCustom(""); } }}>
-              <input value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="Custom action — type anything you want to say or do" aria-label="Custom action" />
-              <button className="hs-primary" disabled={!custom.trim()}>Add</button>
-            </form>
-            {state.minutes >= EVENING && (
-              <button className="hs-sleep" onClick={() => sendAll([...queue, { text: "I call it a day: I say my goodbyes, head home and go to sleep.", sleep: true }])}>
-                <Icon name="bed" size={18} /><span><b>Call it a day</b>{state.minutes < 22 * 60 ? "Bed before midnight: a full night's sleep (more energy, less stress)." : "Head home and sleep."}</span>
-              </button>
+        {state.log.length > 0 && (
+          <section className="hs-compose" aria-label="What do you do?">
+            {!busy && (
+              <div className="hs-suggest">
+                {state.options.map((o, i) => (
+                  <button key={i} className="hs-chip" onClick={() => addToInput(o.text)} aria-label={`Add to your action: ${o.text}`} title={o.type}>
+                    <kbd>{i + 1}</kbd> + {o.text}
+                  </button>
+                ))}
+                {state.minutes >= EVENING && (
+                  <button className="hs-chip hs-sleep" onClick={() => send([{ text: "I call it a day: I say my goodbyes, head home and go to sleep.", sleep: true }])}
+                    title={state.minutes < 22 * 60 ? "Bed before midnight: a full night's sleep (more energy, less stress)" : "Head home and sleep"}>
+                    <Icon name="bed" size={16} /> Call it a day
+                  </button>
+                )}
+              </div>
             )}
+            <form className="hs-input" onSubmit={(e) => { e.preventDefault(); send(); }}>
+              {queue.map((q) => (
+                <div key={q.text} className="hs-staged">
+                  <span><Icon name="sparkle" size={14} /> {q.text}</span>
+                  <button type="button" className="hs-icon-btn" disabled={busy} onClick={() => setQueue((x) => x.filter((y) => y !== q))} aria-label={`Cancel "${q.text}"`} title="Cancel this action"><Icon name="close" size={14} /></button>
+                </div>
+              ))}
+              <textarea ref={inputRef} value={input} onChange={(e) => setInput(e.target.value)} aria-label="Your action" rows={1} disabled={busy}
+                placeholder={queue.length ? "Add anything else you say or do (optional), then Act…" : "What do you do? Type, or tap suggestions to combine them, then Act…"}
+                onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} />
+              <button className="hs-primary" disabled={busy || (!input.trim() && !queue.length)}>{busy ? "Writing…" : "Act"}</button>
+            </form>
           </section>
         )}
       </main>
@@ -753,28 +775,10 @@ function Play({ state, setState, slot, onNewGamePlus, onMenu, onSettings, theme,
         {[["story", "book", "Story"], ["map", "map", "Map"], ["bonds", "heart", "Bonds"], ["week", "calendar", "Week"], ["journal", "medal", "Journal"]].map(([id, icon, label]) => {
           const on = id === "story" ? view === "story" : view === "side" && tab === id;
           return <button key={id} className={on ? "on" : ""} aria-pressed={on} onClick={() => { if (id === "story") setView("story"); else { setView("side"); setTab(id); } }}>
-            <Icon name={icon} size={20} /><span>{label}</span></button>;
+            <Icon name={icon} size={20} /><span>{label}</span>{id === "story" && queue.length > 0 && <em className="hs-badge">{queue.length}</em>}</button>;
         })}
       </nav>
       {profile && <Profile state={state} name={profile} busy={busy} act={enqueue} onClose={() => setProfile(null)} />}
-      {queue.length > 0 && !busy && (
-        <section className="hs-queue" aria-label="Queued actions">
-          <ol>
-            {queue.map((q, i) => (
-              <li key={i}>
-                <span>{q.text}</span>
-                {!busy && <button className="hs-icon-btn" onClick={() => setQueue((x) => x.filter((_, j) => j !== i))} aria-label={`Remove "${q.text}"`} title="Remove"><Icon name="close" size={16} /></button>}
-              </li>
-            ))}
-          </ol>
-          <div className="hs-queue-actions">
-            <button onClick={() => setQueue([])} disabled={busy}>Clear</button>
-            <button className="hs-primary" onClick={() => run(queue)} disabled={busy}>
-              <Icon name="play" size={16} /> Send {queue.length === 1 ? "action" : `all ${queue.length}`}
-            </button>
-          </div>
-        </section>
-      )}
       {plus && <NewGamePlus state={state} slot={slot} onStart={(next, n) => { setPlus(false); onNewGamePlus(next, n); }} onClose={() => setPlus(false)} />}
       {!busy && state.recap && <Recap recap={state.recap} onClose={() => setState({ ...state, recap: null })} />}
       {!busy && !state.recap && state.ending && !state.ending.seen && (

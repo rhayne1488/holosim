@@ -5,7 +5,10 @@ import { ACHIEVEMENTS, BIRTHDAYS, DEBUTS, DIFFICULTIES, ENDINGS, GENDERS, HAPPEN
 export const SLOTS = ["Morning", "Afternoon", "Evening", "Late Night"];
 export const WEEK = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const MAX_SWING = 15; // per stat per turn, so one reply can't jump a relationship from 10 to 90
-const REST_SWING = 30; // energy a single turn of rest can give back
+const REST_SWING = 30; // most energy the story can add in one turn (a meal, an energy drink)
+const REST_RATE = 0.4; // energy back per minute of rest: an hour's rest gives 24
+const REST_MIN = 60; // resting takes at least an hour
+const REST_WORDS = /\b(rest(ing)?|recharge|nap|doze|lie down|take a (quiet )?break)\b/i;
 const TIRED = 20; // energy below this: you're exhausted and gains with talents are halved
 const STRESSED = 70; // stress at or above this: synergy gains halved and less pay
 const EVENING = 18 * 60; // the earliest the story may end the day by sending you to bed
@@ -251,7 +254,9 @@ export function applyResult(state, r, action, rng = Math.random) {
   s.log.push({ role: "gm", text: String(r.narration || "").trim() || "(The Game Master said nothing.)", at: clockText(state), day: state.day, place: s.location });
 
   const d = r.stats && typeof r.stats === "object" ? r.stats : {};
-  s.stats.energy = clamp(s.stats.energy + Math.max(-MAX_SWING, Math.min(REST_SWING, num(d.energy))));
+  // Resting gives energy back by how long you rest (below), so the story's own +energy isn't added on top.
+  const resting = !!action && (r.resting === true || REST_WORDS.test(action));
+  s.stats.energy = clamp(s.stats.energy + Math.max(-MAX_SWING, Math.min(resting ? 0 : REST_SWING, num(d.energy))));
   for (const k of ["stress", "reputation"]) s.stats[k] = clamp(s.stats[k] + swing(d[k]));
   s.stats.funds = Math.round(s.stats.funds + num(d.funds));
 
@@ -333,11 +338,12 @@ export function applyResult(state, r, action, rng = Math.random) {
     .filter((o) => o.text).slice(0, 4);
 
   // Time passes as long as the action took; the world only reshuffles when a new time block (or day) begins.
-  const spent = Math.min(STEP.max, Math.max(STEP.min, Math.round(num(r.minutes)) || STEP.fallback));
+  const spent = Math.min(STEP.max, Math.max(resting ? REST_MIN : STEP.min, Math.round(num(r.minutes)) || STEP.fallback));
   const end = s.minutes + spent;
   if (action) {
     // Being up and about wears you down; staying up late or running on empty piles on stress.
-    s.stats.energy = clamp(s.stats.energy - spent / difficultyOf(s).drain);
+    s.stats.energy = clamp(resting ? s.stats.energy + spent * REST_RATE : s.stats.energy - spent / difficultyOf(s).drain);
+    if (resting) s.stats.stress = clamp(s.stats.stress - spent / 12); // an hour's rest: -5 stress
     const late = Math.max(0, Math.min(end, MIDNIGHT) - Math.max(s.minutes, 22 * 60));
     s.stats.stress = clamp(s.stats.stress + late / 30 + (s.stats.energy < TIRED ? 3 : 0));
   }

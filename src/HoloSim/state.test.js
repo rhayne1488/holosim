@@ -385,3 +385,13 @@ test("the new places have aliases", () => {
   assert.equal(placeOf("the beach at Odaiba"), "Odaiba Beach");
   assert.equal(placeOf("the expo"), "Convention Hall");
 });
+
+test("resting gives energy back by how long you rest, without the story's own +energy on top", () => {
+  const s0 = { ...newGame({ name: "", role: "rookie" }), location: "Your Apartment", stats: { energy: 20, stress: 40, reputation: 5, funds: 0 } };
+  const nap = applyResult(s0, { narration: "You sleep on the couch.", minutes: 120, stats: { energy: 15 } }, "Rest and recharge", never);
+  assert.equal(nap.stats.energy, 68); // 20 + 2 hours × 24
+  assert.equal(nap.stats.stress, 30); // -10
+  assert.equal(applyResult(s0, { narration: ".", minutes: 15 }, "I take a quick nap.", never).minutes, 10 * 60); // at least an hour
+  assert.equal(applyResult(s0, { narration: ".", minutes: 60, resting: true }, "I lie on the rooftop bench for a while.", never).stats.energy, 44); // the story's flag counts too
+  assert.equal(applyResult(s0, { narration: ".", minutes: 60 }, "I work.", never).stats.energy, 17); // not resting: worn down
+});
